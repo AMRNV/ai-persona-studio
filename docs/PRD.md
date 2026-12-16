@@ -326,10 +326,12 @@ A plain-language page linked from every character's bio (a static page hosted on
 | Fan memory, conversation summaries | Deleted after **12 months of inactivity** |
 | Raw DM text (S3) | 90 days, then summarised and deleted (summaries follow the row above) |
 | Graduated fans | At graduation the character **offers to delete their memory**. Default: keep for 12 months (to help if they return), then delete |
-| Minimal safety state (minor flag, self-limit, protection history, spend totals) | Kept while the account exists, even after deletion requests, as far as the law allows: it protects the fan |
-| Transactions | 6 years after the tax year they belong to (CRA record-keeping rule) |
-| Audit log | 6 years; sensitive text references expire with the underlying text |
-| "Delete my data" request | Done within 30 days; confirmation sent in character + plain text |
+| Safety state (minor flag, self-limit, protection history, spend totals) | Kept while the fan relationship is active; **deleted with everything else** on a deletion request or at the end of retention |
+| Transactions | 7 years (CRA requires 6; one extra year as a buffer). On a deletion request the fan's identity is **removed** from them: amounts, dates and currency stay for tax records, linked to a random token instead of the fan |
+| Audit log | 7 years; sensitive text references expire with the underlying text; fan identity removed on a deletion request, same as transactions |
+| "Delete my data" request | **Everything about the fan is deleted** within 30 days: memory, DMs, summaries, safety state, time zone, S3 objects. Only identity-free transaction and audit records stay (rows above). Confirmation sent in character + plain text |
+
+**What happens to protections after deletion:** the engine has nothing left, so a returning fan starts as **New** (lowest caps). Accounts flagged as possible **minors are blocked on the platform itself** before the data is deleted, so the block survives without us storing anything. The fan is told that deleting their data also resets their self-limit, and can set it again at any time.
 
 ### 9.7 Crisis and urgent alerts (push)
 Most work waits in the approval queue, but a few events can't:
@@ -735,4 +737,5 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - Instagram earns through disclosed brand deals and affiliate links, with a prohibited-category gate and no fake testimonials.
 - Added: character canon with review, fan simulator red-team suite (release gate), push alerts for urgent events only, fan transparency page + privacy policy, data retention policy, per-fan message limits, fan local time, no experiments on fans, character backup/export, retirement flow, refunds/currency handling, persona consistency evals.
 - Roadmap: operator protection, real-world awareness, alt text (v2); leak detection, character voices, performance insights (v3).
-- Fanvue DM text and explicit memory facts stored in S3. Public showcase: no licence (all rights reserved). Life check-ins every 2–4 months, randomised.
+- Fanvue DM text and explicit memory facts stored in S3.
+- Deletion requests delete **all** fan data, safety state included; transactions and audit records stay only with the fan's identity removed, for 7 years. Minors are blocked on the platform before deletion. Public showcase: no licence (all rights reserved). Life check-ins every 2–4 months, randomised.
