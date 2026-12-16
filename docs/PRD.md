@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 — for review, no code yet |
+| **Status** | Draft v0.4 — for review, no code yet |
 | **Owner** | Repository owner (sole operator) |
 | **Repo** | `ai-persona-studio` (private) |
 | **Stack** | .NET 10 (LTS), C#, Blazor Web App, Azure SQL, Azure Container Apps, RunPod (GPU) |
@@ -28,7 +28,7 @@ It is also a portfolio project: clean architecture, tests, infrastructure as cod
 
 ### Goals (v1)
 - G1: Run 3 characters (up to 20 later) with distinct personalities, looks, content styles and price points.
-- G2: Generate about **3 approved images per character per week** at a recognisable consistency (adjustable per character later).
+- G2: Produce about **3 approved content items per character per week** (a PPV set counts as one item) at a recognisable consistency (adjustable per character later).
 - G3: A phone-friendly approval queue. **Nothing is published without operator approval** in v1.
 - G4: Answer DMs in character with per-fan memory, in mixed mode: auto-send routine messages, queue sensitive ones for the operator.
 - G5: Schedule and publish to Instagram via the official API. For Fanvue, publish via its official API where access allows, otherwise through export bundles.
@@ -70,7 +70,9 @@ It is also a portfolio project: clean architecture, tests, infrastructure as cod
 | **PPV** | Pay-per-view: locked content unlocked by a one-off payment, in a post or a DM. |
 | **Growth nudge** | An in-character message encouraging real-world self-improvement. |
 | **Protected fan** | A fan whose selling is switched off (distress signals, spending cap reached, self-limit). |
-| **Graduated fan** | A fan who has left to focus on life. Permanently never sold to or won back. |
+| **Graduated fan** | A fan who has left to focus on life. Never contacted or won back; if they return on their own they go through **Returning** (§10.7). |
+| **Archetype dimension** | One axis that makes a character distinct (age band, body type, enhancements, focus, aesthetic, persona…). |
+| **Brand deal** | A registered, disclosed sponsorship or affiliate agreement that allows a brand to appear in content (§8.7). |
 | **Niche** | A content focus or kink (feet, latex, muscle worship…) defined as data, so new ones can be added without code. |
 | **Sensitive text** | Any NSFW text (prompts, captions, recipe templates, explicit DMs). Stored in S3, not Azure. |
 
@@ -141,8 +143,27 @@ A calendar of events (vacation, birthday, competition day, sick day, "new apartm
 ### 6.10 Wellbeing settings
 Every character has the global minimum (§10). Per character, above that minimum: nudge frequency, nudge style and themes (fitness, social, career, finances, creativity).
 
-### 6.11 Niches and kinks (extensible)
-Characters can lean into niches the operator hasn't thought of yet, so niches are **data, not code**:
+### 6.11 Archetypes, niches and kinks (extensible)
+The starter trio differ along several axes at once (athletic / alt / feet-only). Future characters should keep that up — an older woman, a character with cosmetic enhancements, a plus-size character — without code changes.
+
+**Archetype dimensions** (data, extensible by the operator):
+| Dimension | Examples |
+|---|---|
+| Age band | 25–29, 30s, 40s, 50s, 60+ ("mature") |
+| Body type | athletic, muscular, slim, curvy, plus-size, very tall, short (adult) |
+| Enhancements / modifications | breast or lip augmentation, cosmetic procedures, heavy tattoos, piercings, stretched lobes, split tongue |
+| Focus (what's shown) | full body, face-forward, feet-only, legs, hands, voice/text-heavy |
+| Aesthetic | sporty, alt/goth, girl-next-door, glam, cottagecore, corporate, fantasy (original designs) |
+| Persona mode | Supportive, Teasing, Domme, Shy, Bratty, Nurturing… |
+| Explicitness | SFW-only, implied, explicit |
+| Niches | see below |
+
+- Dimensions feed the prompt builder, wardrobe and recipe choices, captions and voice.
+- **Enhancements are appearance traits**: fixed (existing implants) or added later as a dated **appearance version** (a character "gets work done" as a storyline, through an evolution proposal, §6.4).
+- **Older characters**: base models skew young, so mature characters need their own LoRA trained on age-consistent references (grey hair, skin texture, wrinkles). The age safeguards only ever push older, never younger.
+- **Anti-cookie-cutter check**: the wizard scores a new character against existing ones across all dimensions and warns when it's too similar ("82% overlap with Maya — change the age band, focus or persona?").
+
+**Niches** are also **data, not code**:
 - A **Niche** definition: name, description, focus type (`BodyRegion`, `Material/Clothing`, `Scenario`, `Dynamic`, `Aesthetic`), visual vocabulary for prompts, negative vocabulary, compatible recipes, chat vocabulary and tone notes, explicitness range, and **which platforms allow it**.
 - A character can have several niches, each with a weight (main focus vs. occasional).
 - Niches drive recipes, visibility rules (feet-only = a `BodyRegion` niche + hard visibility rules), captions and chat.
@@ -194,8 +215,8 @@ A recipe = content type + prompt template + framing + allowed outfit/location ta
 - **NSFW text goes to S3 as well** (see §13.3, "Sensitive text").
 
 ### 7.8 Volume and cost
-- v1 target: about **3 approved images/character/week** → about 40/month for 3 characters. Assume about 3 generations per approved image → **about 120 GPU generations/month**.
-- RunPod Serverless on a 24 GB-class GPU: roughly **1–3 cents per image** including cold starts (**estimate, to be checked in Phase 0**) → **roughly $2–5 USD/month**. Cold starts weigh more at low volume, so jobs are **batched** (one GPU session generates a character's whole week).
+- v1 target: about **3 approved content items/character/week**; a PPV set counts as one item. A typical week, e.g. 2 single images + 1 set of 6–8, is about 10 images → about **130 approved images/month** for 3 characters. Assume about 3 generations per approved image → **about 400 GPU generations/month**.
+- RunPod Serverless on a 24 GB-class GPU: roughly **1–3 cents per image** including cold starts (**estimate, to be checked in Phase 0**) → **roughly $4–12 USD/month**. Cold starts weigh more at low volume, so jobs are **batched** (one GPU session generates a character's whole week).
 - With few new images, the **library** matters: approved images are reused across feed posts, PPV bundles and DMs (each use is tracked so a fan is never sold the same image twice).
 
 ## 8. Content and monetisation
@@ -220,6 +241,16 @@ Manual per character in v1. Price changes are logged.
 - Pull earnings data from platform APIs where available; otherwise CSV import from the platform's export.
 - Reports: revenue per character / month / content type / content item; per-fan totals (needed for caps); GPU and LLM cost per character; **net margin**.
 - **Tax export**: monthly and yearly CSV of gross revenue, platform fees and operating costs (GPU, LLM, Azure) — for bookkeeping and GST/HST purposes (registration becomes required once revenue passes CA$30k over four consecutive quarters; *not tax advice*).
+
+### 8.7 Instagram monetisation: brand deals and affiliates
+Instagram can't carry explicit content, but it can earn on its own via **sponsorships and affiliate links**. This conflicts with the "no brands in prompts" rule (§9.2), so brands are allowed **only through a registered Brand deal**:
+- **Brand deal** record: brand, products, reference images supplied by the brand, start/end dates, which characters and platforms, required disclosure, affiliate links, payment.
+- Without an active deal, brand names and logos stay blocked in prompts and captions. With one, the prompt builder may use **that** brand's references in **those** characters' content during the deal period.
+- **Disclosure, always**: Meta's "Paid partnership" label + "#ad" in the caption (required by Canada's Competition Bureau and Meta's branded-content policy) **and** the AI label. The brand must confirm in writing that it knows the creator is AI.
+- **No fake testimonials.** An AI character can't truthfully say "I use this every day". Captions present products as a **showcase** ("styled this look with ___'s new shoes"), not as personal experience or results. Misleading endorsements are illegal under the Competition Act.
+- **Category gate (code, not config)**: deals must fit the wellbeing goal. Encouraged: fitness gear, books, courses, hobby and art supplies, outdoor gear, clothing, healthy food. **Prohibited**: gambling and betting, crypto and trading apps, payday loans and buy-now-pay-later, diet pills and "miracle" supplements, alcohol, tobacco/vape, adult sites, dating/companion apps, and anything age-restricted (minors follow Instagram accounts).
+- Optional: Instagram's own monetisation tools (subscriptions, gifts) if Meta allows them for an AI account — checked in Phase 0.
+- Revenue from deals and affiliates goes into the revenue and tax reports (§8.6).
 
 ## 9. Trust and safety (mandatory, not configurable)
 
@@ -250,7 +281,7 @@ One button (and an API call) that **pauses all auto-sending and publishing** ins
 - Fan personal data (DM content, memory) falls under **PIPEDA**: purpose limitation, safeguards, and deletion on request. Fan memory must be deletable per fan.
 - Platform terms (Fanvue AI-creator rules, Meta policies) are checked again at each integration milestone.
 - **Image-model licences**: some popular models (and some LoRAs) prohibit commercial use. Every model/LoRA in the registry records its licence; non-commercial ones can't be used for published content.
-- **Copyright/trademarks**: no copyrighted characters, brand logos or real artworks in prompts (added to the banned list).
+- **Copyright/trademarks**: no copyrighted characters, brand logos or real artworks in prompts (added to the banned list). The only exception is a brand covered by an active Brand deal (§8.7).
 - **AI-content transparency laws** (e.g. the EU AI Act's labelling duties, in force since Aug 2026 for fans in the EU) are covered by the always-on AI labels and C2PA metadata; re-check yearly.
 
 ### 9.3 Audit log
@@ -272,7 +303,7 @@ We can't know a fan's income, so caps are conservative and fans can only lower t
 | **New-fan cap** (first 30 days) | CA$30 |
 | **24-hour velocity cap** | CA$25 |
 | **Fan self-limit** | A fan can say "set my limit to $X" / "stop selling to me" at any time; it can only be lowered. Raising it back needs a 30-day wait and still can't go above the default. |
-| **Cross-character awareness** | Total spend across all characters is also capped (= monthly cap × 1.5). |
+| **One budget per person** | Because characters refer fans to each other (§10.8), the monthly cap is **shared across all characters** for the same person: one budget, not one per character. |
 
 When a cap is reached: all selling stops (no PPV offers, PPV DMs blocked from sending), and the character says so in voice and gives a growth nudge. Subscription renewals are outside our control; the character can suggest pausing.
 
@@ -304,13 +335,26 @@ No fake deadlines or countdowns, fake "only X left", guilt or jealousy hooks, fa
 - Fan segments are deliberately simple and used to **restrict** selling, not to target big spenders: `New`, `Regular`, `Lapsed`, `Protected`. There is no "whale" segment.
 
 ### 10.6 Wellbeing metrics (on the dashboard next to revenue)
-Nudges sent, commitments followed up, fans protected, caps reached, crisis escalations, **fans graduated**, months from first message to graduation. **Graduations are the headline number on the dashboard**, above revenue.
+Nudges sent, commitments followed up, fans protected, caps reached, crisis escalations, **fans graduated**, graduates who returned, months from first message to graduation. **Graduations are the headline number on the dashboard**, above revenue.
 
 ### 10.7 Graduation
-- **Graduation triggers**: a fan says they're leaving to focus on life, reports big milestones (new relationship, job, consistent gym habit), or the character's periodic **"life check-in"** (configurable, e.g. every 3 months) suggests they're ready.
+- **Graduation triggers**: a fan says they're leaving to focus on life, reports big milestones (new relationship, job, consistent gym habit), or the character's periodic **"life check-in"** suggests they're ready. Check-ins happen at a **random interval of 2–4 months** per fan, so they never feel scripted.
 - Characters **actively suggest graduating** when a fan is doing well, in voice. Supportive: "honestly? you don't need me anymore. go live it 💛". Domme: "you're finally not pathetic. get out of here before you relapse."
-- On graduation: congratulate, explain how to cancel the subscription on the platform, mark the fan **Graduated** (permanent: no selling, no win-back, no mass messages). If they come back on their own, the character is kind but asks how life is going, and selling stays off for 30 days.
-- **Never direct fans to another paid channel** (another site, Telegram, a "private" link). That would break platform terms and defeat the goal. Graduation means leaving apps like these, not moving.
+- On graduation: congratulate, explain how to cancel the subscription on the platform, mark the fan **Graduated**. Graduated fans are **never contacted**: no win-back, no mass messages, no outreach of any kind.
+- **Relapse — a graduate comes back on their own.** If the system helped once, it can help again:
+  1. **Returning** (30 days): help first. The character welcomes them without guilt, asks what's going on, and steps up nudges and commitments. **No selling** during this period.
+  2. If no distress signals appear during that time → **Regular** again, with **new-fan caps** for the next 30 days, then normal caps. Selling resumes under all the usual rules.
+  3. If their life is spiralling (money trouble, loneliness, crisis — §10.2) → **Protected**. The character keeps supporting them; selling stays off until things stabilise. Support is never paywalled.
+  4. A second graduation is celebrated just like the first. Returns are tracked as a metric (a graduate coming back is a signal the support wasn't enough, not a win).
+- **Never direct fans to another paid channel** (another site, Telegram, a "private" link). That would break platform terms and defeat the goal. Graduation means leaving apps like these, not moving. (Referring to another *character* is different, see §10.8.)
+
+### 10.8 Cross-character referrals
+All characters share the same goal, so they can point fans to each other **when the other character would help the fan more**:
+- **Referral by need, not by upsell**: matched to the fan's goals and what they respond to. Wants to get fit → Maya. Needs a kick in the butt → Vex. Wants a creative hobby → June.
+- A referral counts as a **sales offer**: it obeys offer frequency limits and the dark-pattern checks, and is **never** made to Protected, Returning or Graduated fans, or to fans showing minor signals.
+- The spending budget is **shared across characters** (§10.1), so referrals can't be used to get around caps.
+- The referred character gets **no memory** from the referring one (§11.3); the fan starts fresh, except for the shared safety state.
+- Referral mentions follow platform rules (referring to other creators on the same platform is checked in Phase 0).
 
 ## 11. Messaging
 
@@ -333,7 +377,9 @@ Inbound DM (webhook / poll)
 - **Always alerts operator**: crisis, repeated manipulation attempts, legal/abuse threats.
 
 ### 11.3 Fan memory
-- Per character, per fan. **Never shared between characters** — not even when it's the same person.
+- Per character, per fan. **Memory is never shared between characters** — not even when it's the same person.
+- **Safety state *is* shared**: spending totals, caps and self-limits, Protected / Returning / Graduated status, minor flags, safewords and "don't go there" topics apply across all characters for the same person (where the platform lets us link accounts; checked in Phase 0).
+- Fan memory facts that are explicit (kinks, sexual preferences) are stored as `SensitiveText` in S3.
 - Structured facts (name, job, city level only, interests, important dates), commitments, preferences and limits, purchase history, conversation summaries (rolling), a few pinned raw messages.
 - Viewable, editable and deletable by the operator; deletable per fan on request (PIPEDA).
 
@@ -437,7 +483,7 @@ Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW 
 7. **Local dev.** Azurite emulates Blob; **MinIO** (an S3-compatible server in Docker) emulates S3.
 
 **Sensitive text (NSFW text in S3).** Explicit text is kept off Azure the same way as images:
-- Covered: prompts and negative prompts of NSFW generations, NSFW recipe templates, NSFW niche vocabulary, NSFW captions, and (pending OQ-6) explicit DM bodies.
+- Covered: prompts and negative prompts of NSFW generations, NSFW recipe templates, NSFW niche vocabulary, NSFW captions, explicit fan memory facts, and **all Fanvue DM bodies** (Instagram DMs are SFW and stay in SQL).
 - In code, such fields are a `SensitiveText` type instead of `string`. SQL stores only a **pointer** (S3 key), a hash, a rating and a **non-explicit summary** for lists and search ("PPV set, lingerie, bedroom"). The text is loaded from S3 only when needed (building a prompt, showing an editor).
 - Text is rated by the same classifier; **unsure → S3** (fail-safe).
 - **Blocked prompts** (safety layers 1–2) are **not stored in full anywhere**: only a hash, the rule that matched and a redacted excerpt. Potentially illegal text is never kept.
@@ -458,7 +504,7 @@ Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW 
 7. **Wellbeing is woven into the persona prompt compiler.** There's no separate "wellbeing paragraph" to delete. And even with prompts edited, the deterministic output checks still block dark patterns.
 8. **Distribution.**
    - The public showcase contains the engine with **mock providers only**. The production platform adapters (Fanvue, Instagram messaging/publishing), real recipes, prompts, LoRAs and character data are **never published**. A copier gets a demo, not a business.
-   - **Licence**: the public repo is published *without* an open-source licence ("all rights reserved": readable, not reusable), or under an ethical-use licence (see OQ-7).
+   - **Licence: none ("all rights reserved").** With no licence file, copyright law gives nobody the right to use, copy, modify or distribute the code; GitHub's terms only allow viewing and forking on GitHub. Recruiters can read it; nobody can legally run it. The README states: *"Source visible for portfolio review only. All rights reserved."* An ethical-use licence (e.g. the Hippocratic License) was rejected: it *grants* usage rights to anyone who claims compliance, its enforcement hasn't been tested in court, and it isn't recognised as open source anyway, so it's weaker protection for no gain.
 
 ### 13.5 Solution structure
 ```
@@ -490,10 +536,10 @@ docs/                            PRD, ADRs, architecture
 | Key Vault, Storage Queues | < $1 |
 | Container registry (GHCR free, or ACR Basic ~$5) | $0–5 |
 | App Insights (sampled, under free allowance) | $0 |
-| RunPod Serverless GPU (~120 generations, batched) | $2–5 |
+| RunPod Serverless GPU (~400 generations, batched) | $4–12 |
 | LLM (chat + classification) | $3–15 |
 | LoRA training (occasional, on RunPod pods) | ~$1–3 per training run |
-| **Total** | **≈ $7–35 / month** |
+| **Total** | **≈ $10–40 / month** |
 
 Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set inside the engine.
 
@@ -510,7 +556,9 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **Recipe** — content type, template, framing, constraints, workflow version.
 - **ContentItem** — character, recipe, planned time, platform(s), state (`Planned → Generating → InReview → Approved → Scheduled → Published / Rejected`), caption, price.
 - **SensitiveTextRef** — S3 key, hash, rating, safe summary (used by any entity with NSFW text).
+- **ArchetypeDimension / DimensionValue / CharacterDimension** — extensible axes (§6.11).
 - **Niche** — definition (§6.11), platform allowances, approval state; **CharacterNiche** — weight.
+- **BrandDeal** — brand, product reference images, dates, allowed characters/platforms, disclosure text, affiliate links, category check result (§8.7).
 - **GeneratedImage** — content item, **rating (SFW/NSFW)**, store (`AzureBlob`/`S3`) + object key, full generation parameters, QC results, approval decision.
 - **Platform / PlatformAccount** — per character, credentials reference (Key Vault).
 - **Fan** — per platform account; **FanCharacterRelation** — segment, protection state, caps and self-limit, spend totals.
@@ -567,7 +615,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 | Instagram account restrictions for AI personas | Clear AI labels, SFW only, conservative posting rate. |
 | Chargebacks / disputes | Clear PPV descriptions; audit log of what was delivered. |
 | Wellbeing rules reduce revenue | Accepted by design. |
-| Fewer images (3/week) feel thin to subscribers | Library reuse, captions/text posts, polls and timeline updates fill the feed; raise per character if needed. |
+| Fewer items (3/week) feel thin to subscribers | Library reuse, captions/text posts, polls and timeline updates fill the feed; raise per character if needed. |
 | Someone copies the public code to run it predatorily | §13.4: policy enforced by types, no exploitation primitives, production adapters never published, restrictive licence. |
 | A minor contacts a character | §9.1a, enforced in the policy core. |
 
@@ -577,10 +625,8 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **OQ-3**: Global safeword wording.
 - **OQ-4**: Fanvue API scope (which capabilities are available).
 - **OQ-5**: How strict the soft face rule should be per character (frequency targets).
-- **OQ-6**: Should explicit DM bodies also live in S3? (Recommended: yes, all Fanvue DM text; Instagram DMs are SFW and stay in SQL.)
-- **OQ-7**: Licence for the public showcase: no licence (all rights reserved) vs. an ethical-use licence such as the Hippocratic License.
-- **OQ-8**: Does "3 images/week" count a PPV set of 8 as 1 item or 8 images?
-- **OQ-9**: Life check-in / graduation-suggestion interval (placeholder: every 3 months).
+- **OQ-6**: Can fans be linked across characters on Fanvue (same fan ID across creator accounts)? Needed for shared caps and safety state. (Phase 0.)
+- **OQ-7**: Instagram monetisation tools available to AI accounts. (Phase 0.)
 
 ## 21. Decision log (from requirements Q&A)
 - Built to run for real; single operator; 3 characters, up to 20 later; new private repo.
@@ -589,7 +635,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - Characters may propose changes; subscribers are polled; the operator decides.
 - Image generation via ComfyUI on RunPod Serverless behind an interface; LoRAs trained outside the engine and registered.
 - Realistic by default, stylised available per character. Video later. Human approval required.
-- 3 images/character/**week** to start; adjustable per character.
+- 3 content items/character/**week** to start (a PPV set = 1 item); adjustable per character.
 - All content types; custom requests in v2; manual pricing; revenue + tax reports.
 - Mixed chat autonomy; per-fan memory; no cross-character memory; English only; only pre-approved images in DMs.
 - **Wellbeing first**: hard caps (fans can only lower them), distress protection, no dark patterns, growth nudges for every character, guilt-free win-back allowed.
@@ -600,3 +646,8 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **Ethics by construction**: abusive use should need a core rewrite; production adapters never published.
 - Niches/kinks are extensible data behind a code-level prohibited list; findom and money-as-kink dynamics prohibited.
 - Added: minor-contact protection, no storage of fan-sent media, kill switch, model-licence and copyright checks.
+- Graduates are never contacted, but if they return on their own: Returning (30 days, help-first, no selling) → Regular with new-fan caps, or → Protected if their life is spiralling.
+- Characters may refer fans to each other, by need; one shared spending budget per person; safety state shared across characters, memory not.
+- Archetype dimensions (age band, body type, enhancements, focus, aesthetic…) plus an anti-cookie-cutter similarity check.
+- Instagram earns through disclosed brand deals and affiliate links, with a prohibited-category gate and no fake testimonials.
+- Fanvue DM text and explicit memory facts stored in S3. Public showcase: no licence (all rights reserved). Life check-ins every 2–4 months, randomised.
