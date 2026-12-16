@@ -1,0 +1,88 @@
+# Local stack: SQL Server, Azurite (Azure Blob/Queues emulator) for SFW media, MinIO (S3) for NSFW
+# media and text, plus the web console and worker. Local development only: every credential
+# here is a throwaway default. Copy .env.example to .env to override.
+#   docker compose up --build    ->  http://localhost:8080
+
+name: persona-studio
+
+x-app-env: &app-env
+  ConnectionStrings__PersonaStudio: "Server=sqlserver,1433;Database=PersonaStudio;User Id=sa;Password=${SQL_SA_PASSWORD:-Local_Dev_Only_1!};TrustServerCertificate=True"
+  Providers__Mode: Real
+  Storage__SfwBlobConnectionString: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;"
+  Storage__NsfwS3ServiceUrl: "http://minio:9000"
+  Storage__NsfwS3Bucket: persona-studio-nsfw
+  Storage__NsfwS3AccessKey: ${MINIO_ROOT_USER:-localdev}
+  Storage__NsfwS3SecretKey: ${MINIO_ROOT_PASSWORD:-localdev-only-secret}
+  # No LLM is configured locally; set ChatModels__Roles__PersonaChat__BaseUrl etc. in .env to try one.
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:-Local_Dev_Only_1!}
+      MSSQL_PID: Developer
+    ports: ["1433:1433"]
+    volumes: [sqldata:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      retries: 12
+      start_period: 20s
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck
+    ports: ["10000:10000", "10001:10001", "10002:10002"]
+    volumes: [azurite:/data]
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-localdev}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-localdev-only-secret}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      retries: 12
+
+  # Creates the private NSFW bucket once; no public policy is ever applied.
+  minio-init:
+    image: minio/mc
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-localdev}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-localdev-only-secret}
+    entrypoint: ["/bin/sh", "-c", "mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/persona-studio-nsfw"]
+
+  web:
+    build: { context: ., dockerfile: src/PersonaStudio.Web/Dockerfile }
+    depends_on:
+      sqlserver: { condition: service_healthy }
+      azurite: { condition: service_started }
+      minio-init: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__MigrateOnStartup: "true"
+      Operator__Email: ${OPERATOR_EMAIL:-operator@localhost}
+      Operator__InitialPassword: ${OPERATOR_INITIAL_PASSWORD:-Change-Me-Local-Only-1}
+    ports: ["8080:8080"]
+
+  worker:
+    build: { context: ., dockerfile: src/PersonaStudio.Worker/Dockerfile }
+    depends_on:
+      web: { condition: service_started } # web applies migrations
+    environment:
+      <<: *app-env
+      DOTNET_ENVIRONMENT: Development
+    restart: on-failure
+
+volumes:
+  sqldata:
+  azurite:
+  minio:

@@ -4,6 +4,7 @@ using System.Text;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Specialized;
 using Azure.Storage.Sas;
 using PersonaStudio.Application.Abstractions;
 using PersonaStudio.Domain.Common;
@@ -17,23 +18,35 @@ public sealed class AzureBlobMediaStore(BlobContainerClient container) : IMediaS
     public MediaStoreKind Kind => MediaStoreKind.AzureBlob;
 
     public Task<Uri> CreateUploadUrlAsync(string key, TimeSpan validFor, CancellationToken cancellationToken) =>
-        Task.FromResult(Sas(key, validFor, BlobSasPermissions.Create | BlobSasPermissions.Write));
+        SasAsync(key, validFor, BlobSasPermissions.Create | BlobSasPermissions.Write, cancellationToken);
 
     public Task<Uri> CreateReadUrlAsync(string key, TimeSpan validFor, CancellationToken cancellationToken) =>
-        Task.FromResult(Sas(key, validFor, BlobSasPermissions.Read));
+        SasAsync(key, validFor, BlobSasPermissions.Read, cancellationToken);
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken) =>
         await container.GetBlobClient(key).DeleteIfExistsAsync(cancellationToken: cancellationToken);
 
-    private Uri Sas(string key, TimeSpan validFor, BlobSasPermissions permissions)
+    private async Task<Uri> SasAsync(string key, TimeSpan validFor, BlobSasPermissions permissions, CancellationToken cancellationToken)
     {
         var blob = container.GetBlobClient(key);
-        if (!blob.CanGenerateSasUri)
+        var expiresOn = DateTimeOffset.UtcNow.Add(validFor);
+
+        // Shared key (Azurite locally).
+        if (blob.CanGenerateSasUri)
         {
-            throw new InvalidOperationException("Blob client needs a shared key or user delegation key to issue SAS URLs.");
+            return blob.GenerateSasUri(permissions, expiresOn);
         }
 
-        return blob.GenerateSasUri(permissions, DateTimeOffset.UtcNow.Add(validFor));
+        // Managed identity in Azure: user-delegation SAS, so the account can disable shared keys.
+        var service = container.GetParentBlobServiceClient();
+        var delegationKey = await service.GetUserDelegationKeyAsync(DateTimeOffset.UtcNow.AddMinutes(-5), expiresOn, cancellationToken);
+        var sas = new BlobSasBuilder(permissions, expiresOn)
+        {
+            BlobContainerName = container.Name,
+            BlobName = key,
+            Resource = "b",
+        };
+        return new BlobUriBuilder(blob.Uri) { Sas = sas.ToSasQueryParameters(delegationKey.Value, service.AccountName) }.ToUri();
     }
 }
 

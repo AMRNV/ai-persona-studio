@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Azure.Identity;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -52,13 +53,29 @@ builder.Services.AddSingleton(builder.Configuration.GetSection(MetaOptions.Secti
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddHealthChecks();
 
+// Azure Container Apps terminates TLS at its ingress and forwards the original scheme.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
+
+app.UseForwardedHeaders();
+
+// Local dev and docker-compose migrate on start. In Azure, the deploy pipeline applies an idempotent
+// migration script instead (Database:MigrateOnStartup stays false there).
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue("Database:MigrateOnStartup", false))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<PersonaStudioDbContext>().Database.MigrateAsync();
+}
 
 if (app.Environment.IsDevelopment())
 {
     app.UseMigrationsEndPoint();
-    using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<PersonaStudioDbContext>().Database.MigrateAsync();
 }
 else
 {

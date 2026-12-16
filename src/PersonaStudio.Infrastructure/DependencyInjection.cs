@@ -1,5 +1,6 @@
 using Amazon.Runtime;
 using Amazon.S3;
+using Azure.Identity;
 using Azure.Storage.Blobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,9 @@ public sealed class StorageOptions
 
     /// <summary>Azure Blob connection string (Azurite locally). SFW media only.</summary>
     public string? SfwBlobConnectionString { get; set; }
+
+    /// <summary>Blob service URI for managed-identity access in Azure, used when no connection string is set.</summary>
+    public Uri? SfwBlobServiceUri { get; set; }
 
     public string SfwContainer { get; set; } = "sfw-media";
 
@@ -106,9 +110,12 @@ public static class DependencyInjection
             ? new AmazonS3Client(new BasicAWSCredentials(key, storage.NsfwS3SecretKey), s3Config)
             : new AmazonS3Client(s3Config);
 
-        var blobContainer = new BlobContainerClient(
-            storage.SfwBlobConnectionString ?? throw new InvalidOperationException("Storage:SfwBlobConnectionString is missing."),
-            storage.SfwContainer);
+        var blobContainer = storage switch
+        {
+            { SfwBlobConnectionString: { Length: > 0 } cs } => new BlobContainerClient(cs, storage.SfwContainer),
+            { SfwBlobServiceUri: { } uri } => new BlobServiceClient(uri, new DefaultAzureCredential()).GetBlobContainerClient(storage.SfwContainer),
+            _ => throw new InvalidOperationException("Set Storage:SfwBlobConnectionString (local) or Storage:SfwBlobServiceUri (Azure)."),
+        };
 
         services.AddSingleton(s3);
         services.AddSingleton<IMediaStoreRouter>(new MediaStoreRouter(new AzureBlobMediaStore(blobContainer), new S3MediaStore(s3, storage.NsfwS3Bucket)));

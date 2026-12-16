@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using PersonaStudio.Infrastructure.Webhooks;
 
@@ -23,6 +24,17 @@ public static class WebhookEndpoints
     public static IEndpointRouteBuilder MapWebhookEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/webhooks").AllowAnonymous().DisableAntiforgery();
+
+        // Platforms need the real status code (401/403), not the console's friendly not-found page.
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            if (context.HttpContext.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+            {
+                statusPages.Enabled = false;
+            }
+
+            return await next(context);
+        });
 
         group.MapGet("/instagram", (
             [FromQuery(Name = "hub.mode")] string? mode,
