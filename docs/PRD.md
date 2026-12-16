@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.1 — for review, no code yet |
+| **Status** | Draft v0.2 — for review, no code yet |
 | **Owner** | Repository owner (sole operator) |
 | **Repo** | `ai-persona-studio` (private) |
 | **Stack** | .NET 10 (LTS), C#, Blazor Web App, Azure SQL, Azure Container Apps, RunPod (GPU) |
@@ -167,7 +167,10 @@ A recipe = content type + prompt template + framing + allowed outfit/location ta
 - Shows: image, character, recipe, caption draft, target platform and time, QC flags.
 
 ### 7.7 Storage, metadata, retention
-- Azure Blob Storage, private containers, served to the UI via short-lived signed (SAS) URLs.
+- **Split storage by content rating** behind one `IMediaStore` interface (see §13.3):
+  - **SFW media → Azure Blob Storage** (private containers, short-lived SAS URLs).
+  - **NSFW media → Amazon S3** (private bucket, short-lived presigned URLs).
+- Explicit image bytes **never pass through Azure**: the GPU job uploads straight to S3, and the admin UI's browser loads them straight from S3.
 - **C2PA "AI-generated" metadata** on every exported image (always on); visible watermark/handle optional per character and platform.
 - Rejected images: metadata (prompt, seed, reason) kept forever for tuning; image file deleted after 30 days.
 
@@ -341,7 +344,7 @@ flowchart LR
     WRK[Worker Service<br/>schedulers, generation, chat pipeline<br/>Container App]
     Q[(Azure Storage Queues)]
     DB[(Azure SQL<br/>free serverless offer)]
-    BLOB[(Blob Storage<br/>images, private)]
+    BLOB[(Blob Storage<br/>SFW media)]
     KV[Key Vault<br/>secrets]
     AI[App Insights<br/>sampled logs]
   end
@@ -351,7 +354,10 @@ flowchart LR
   WRK --> DB
   WEB --> DB
   WRK --> BLOB
-  WRK -- GPU jobs --> RP[RunPod Serverless<br/>ComfyUI]
+  WRK -- GPU jobs --> RP[RunPod Serverless<br/>ComfyUI + image classifiers]
+  RP -- SFW output --> BLOB
+  RP -- NSFW output --> S3[(Amazon S3<br/>NSFW media)]
+  OP -. presigned URLs .-> S3
   WRK -- chat/classify --> LLM[LLM endpoint<br/>OpenAI-compatible]
   WRK -- publish / DMs --> META
   WRK -- API or export --> FV[Fanvue]
@@ -365,7 +371,7 @@ flowchart LR
 | Background work | Separate Worker Service (`BackgroundService`) | Long GPU/LLM jobs don't block the UI; scales separately. |
 | Queue | Azure Storage Queues | Costs almost nothing; Service Bus is unnecessary at this scale. |
 | Database | Azure SQL Database (free serverless offer) + EF Core | Relational data fits; the free offer covers the expected load; built-in automatic backups (7-day point-in-time restore). |
-| Files | Azure Blob Storage (Hot/Cool tiers) | Cheap; SAS URLs for secure display. |
+| Files | Azure Blob Storage for SFW + Amazon S3 for NSFW, behind `IMediaStore` | Keeps explicit content off Azure; see §13.5. |
 | Hosting | Azure Container Apps (consumption plan) | Monthly free grant; scale-to-zero for the worker; same Docker images run locally. |
 | Secrets | Azure Key Vault + Managed Identity | No secrets in config or the repo. |
 | Auth | ASP.NET Core Identity + TOTP 2-factor login; one admin account; optional IP allowlist | Works on Azure and locally without depending on Entra; the webhook endpoints are separate and verified by signature. |
@@ -378,12 +384,23 @@ flowchart LR
 **Explainer — what Bicep and GitHub Actions do here:**
 *Bicep* files (`/infra/*.bicep`) describe every Azure resource (SQL, storage, Container Apps, Key Vault). One command (`az deployment group create`) creates or updates them all identically each time, so there's no clicking in the portal and the setup is reproducible. *Terraform* does the same across many clouds; Bicep was chosen because we only target Azure. *GitHub Actions* workflows (`/.github/workflows/*.yml`) run automatically on GitHub: every push builds and tests the code; merging to `main` builds Docker images and deploys them.
 
-### 13.3 Solution structure
+### 13.3 Hybrid storage: Azure for SFW, S3 for NSFW
+Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW media); only explicit image files live on AWS.
+
+1. **Rating at plan time.** Every content item gets a target rating from its recipe and platform (Instagram is always SFW).
+2. **Upload by rating.** The worker gives the RunPod job a short-lived **upload URL** for the right store: Blob SAS for SFW, S3 presigned PUT for NSFW. RunPod uploads the result directly.
+3. **Confirmed after generation.** The NSFW classifier runs **on RunPod** in the same job. If an image meant as SFW comes out NSFW, or the classifier is unsure, it goes to **S3 (fail-safe)** and is marked NSFW, which also blocks it from Instagram.
+4. **Viewing.** The Blazor UI only renders URLs; the browser fetches the bytes directly from the store using a short-lived signed URL. Azure only stores the metadata (object key, rating, hashes).
+5. **Publishing.** Adapters fetch from the right store; the Instagram adapter refuses anything not rated SFW.
+6. **Credentials.** The AWS access key (an IAM user limited to one bucket: put/get/delete only) is kept in Azure Key Vault.
+7. **Local dev.** Azurite emulates Blob; **MinIO** (an S3-compatible server in Docker) emulates S3.
+
+### 13.4 Solution structure
 ```
 src/
   PersonaStudio.Domain/          entities, value objects, policies (no dependencies)
   PersonaStudio.Application/     use cases, interfaces (IImageGenerationProvider, IChatModelProvider, IPlatformAdapter)
-  PersonaStudio.Infrastructure/  EF Core, Blob, Queues, RunPod, LLM, Meta, Fanvue adapters
+  PersonaStudio.Infrastructure/  EF Core, Blob + S3 media stores, Queues, RunPod, LLM, Meta, Fanvue adapters
   PersonaStudio.Safety/          banned-term lists, classifiers, Wellbeing Policy Engine
   PersonaStudio.Web/             Blazor UI + webhook endpoints
   PersonaStudio.Worker/          schedulers, generation pipeline, chat pipeline
@@ -397,12 +414,13 @@ infra/                           Bicep
 docs/                            PRD, ADRs, architecture
 ```
 
-### 13.4 Monthly cost estimate (v1, **to be checked in Phase 0**)
+### 13.5 Monthly cost estimate (v1, **to be checked in Phase 0**)
 | Item | Estimate (USD) |
 |---|---|
 | Azure Container Apps (within free grant, worker scales to zero) | $0–5 |
 | Azure SQL (free offer) | $0 |
-| Blob Storage (< 50 GB) | $1–2 |
+| Blob Storage, SFW (< 20 GB) | ~$1 |
+| Amazon S3, NSFW (< 50 GB + light egress) | $1–3 |
 | Key Vault, Storage Queues | < $1 |
 | Container registry (GHCR free, or ACR Basic ~$5) | $0–5 |
 | App Insights (sampled, under free allowance) | $0 |
@@ -425,7 +443,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **EvolutionProposal** — character, proposed change, poll results, decision, resulting appearance version.
 - **Recipe** — content type, template, framing, constraints, workflow version.
 - **ContentItem** — character, recipe, planned time, platform(s), state (`Planned → Generating → InReview → Approved → Scheduled → Published / Rejected`), caption, price.
-- **GeneratedImage** — content item, blob URI, full generation parameters, QC results, approval decision.
+- **GeneratedImage** — content item, **rating (SFW/NSFW)**, store (`AzureBlob`/`S3`) + object key, full generation parameters, QC results, approval decision.
 - **Platform / PlatformAccount** — per character, credentials reference (Key Vault).
 - **Fan** — per platform account; **FanCharacterRelation** — segment, protection state, caps and self-limit, spend totals.
 - **FanMemoryFact / Commitment / ConversationSummary** — per fan per character.
@@ -455,7 +473,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **Reliability**: queue-based retries with poison-message handling; idempotent publishing (no double posts); GPU job timeouts.
 - **Performance**: approval queue loads in < 2 s on mobile; chat auto-replies fire within the configured delay ± 1 min.
 - **Observability**: structured logs with correlation IDs per content item and per conversation turn.
-- **Backups**: Azure SQL automatic backups (point-in-time restore) + a weekly export to Blob (Cool tier); Blob soft delete enabled.
+- **Backups**: Azure SQL automatic backups (point-in-time restore) + a weekly export to Blob (Cool tier); Blob soft delete and S3 versioning enabled.
 - **Testing**: unit tests for domain, safety and policy logic (high coverage on Safety); integration tests with Testcontainers; contract tests for adapters against recorded responses; golden-set tests for the chat output checks.
 - **Accessibility**: the admin UI meets basic WCAG AA contrast and touch-target guidance.
 
@@ -475,7 +493,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 | Risk | Mitigation |
 |---|---|
 | Fanvue API not available for this account | Export mode is a full first-class path. |
-| **Azure acceptable-use terms on hosting explicit content** | Check in Phase 0. Storage sits behind an interface (`IMediaStore`) so explicit images can move to another provider if needed. |
+| **Cloud terms on hosting explicit content** | NSFW media on S3, never on Azure (§13.5). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms, including whether explicit *text* (prompts, DMs) in Azure SQL is a problem. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
 | LLM provider terms prohibit adult chat | Pluggable provider; self-hosted open-weights model on RunPod as a backup. |
 | LoRA physique drift (bulk/cut) | Per-phase LoRAs; testing in Phase 2. |
 | Instagram account restrictions for AI personas | Clear AI labels, SFW only, conservative posting rate. |
@@ -501,4 +519,5 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - Mixed chat autonomy; per-fan memory; no cross-character memory; English only; only pre-approved images in DMs.
 - **Wellbeing first**: hard caps (fans can only lower them), distress protection, no dark patterns, growth nudges for every character, guilt-free win-back allowed.
 - Azure hosting + GPU rental kept on purpose for learning; Bicep + GitHub Actions; ASP.NET Identity + 2-factor login.
+- Hybrid storage: Azure Blob for SFW media, Amazon S3 for NSFW media; explicit image bytes never pass through Azure.
 - Instagram SFW only; no browser automation.
