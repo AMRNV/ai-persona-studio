@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.5 — for review, no code yet |
+| **Status** | v0.6 — updated with Phase 0 findings (`docs/phase-0-findings.md`, `docs/adr/`) |
 | **Owner** | Repository owner (sole operator) |
 | **Repo** | `ai-persona-studio` (private) |
-| **Stack** | .NET 10 (LTS), C#, Blazor Web App, Azure SQL, Azure Container Apps, RunPod (GPU) |
+| **Stack** | .NET 10 (LTS), C#, Blazor Web App, Azure SQL, Azure Container Apps, Amazon S3, GPU provider per ADR-0004 |
 | **Last updated** | 2026-12-16 |
 
 ---
@@ -198,14 +198,14 @@ LoRAs and reference sets are the hardest assets to replace.
 
 ### 7.1 Provider design
 - `IImageGenerationProvider` interface. v1 implementations:
-  - **RunPodComfyUiProvider** — ComfyUI running on **RunPod Serverless** GPUs (billed per second, scales to zero). The engine sends a ComfyUI workflow JSON plus inputs and receives images.
+  - **ComfyUiProvider** — ComfyUI packaged as one container image, run on a scale-to-zero GPU service. **Primary candidate: AWS SageMaker asynchronous inference**; RunPod Serverless only if RunPod confirms in writing that adult content is allowed (its terms appear to prohibit it). See ADR-0004. The engine sends a ComfyUI workflow JSON, inputs and an output upload URL.
   - **MockImageProvider** — returns placeholder images; used for the demo, tests and local development.
-- Base models: an SDXL-family model for photorealism and a stylised checkpoint for illustration, chosen per character (§6). Flux-family models are optional if licence and VRAM allow.
+- Base models: SDXL-family models whose licences allow commercial use, one photoreal and one stylised, chosen per character (§6). Every model/LoRA records its licence; non-commercial ones are refused for published content. FLUX.1 [dev] only with a purchased commercial licence (ADR-0005).
 - Workflows are versioned files in the repo (`/workflows/*.json`).
 
 ### 7.2 Consistency strategy (layered)
 1. **Character LoRA** (main identity carrier; per phase if needed).
-2. **Face reference adapter** (IP-Adapter FaceID / InstantID class) using the character's approved face references.
+2. **Plain IP-Adapter** (CLIP image encoder) with the character's approved references, once its licence is confirmed. *InstantID and IP-Adapter FaceID are excluded: they depend on InsightFace models licensed for non-commercial research only (ADR-0005).*
 3. **Prompt builder** adds fixed traits, the current appearance version, time-varying values, and the outfit and location, plus negative prompts (wrong tattoo side, extra tattoos, youthful features).
 4. **Inpainting pass** for body marks: regenerate the tattoo area using its reference crop when QC finds it missing or wrong.
 5. Seeds and all parameters are logged for reproducibility.
@@ -218,7 +218,7 @@ A recipe = content type + prompt template + framing + allowed outfit/location ta
 
 ### 7.5 Automatic QC (v1 basic, v2 strict)
 - v1: safety classifiers (§9 layer 3), face presence vs. visibility rules, NSFW level vs. target platform and recipe, simple defect checks (image size, blank or black images).
-- v2: face similarity to references (identity drift), tattoo presence/side detection, hand and limb defect detection.
+- v2: face similarity to references (identity drift; needs a commercially licensed face-recognition model), tattoo presence/side detection, hand and limb defect detection.
 
 ### 7.6 Approval queue
 - Phone-first UI: swipe or tap to approve, reject (with reason tags: "wrong tattoo", "hands", "off-brand", "too similar"), or regenerate with notes.
@@ -235,7 +235,7 @@ A recipe = content type + prompt template + framing + allowed outfit/location ta
 
 ### 7.8 Volume and cost
 - v1 target: about **3 approved content items/character/week**; a PPV set counts as one item. A typical week, e.g. 2 single images + 1 set of 6–8, is about 10 images → about **130 approved images/month** for 3 characters. Assume about 3 generations per approved image → **about 400 GPU generations/month**.
-- RunPod Serverless on a 24 GB-class GPU: roughly **1–3 cents per image** including cold starts (**estimate, to be checked in Phase 0**) → **roughly $4–12 USD/month**. Cold starts weigh more at low volume, so jobs are **batched** (one GPU session generates a character's whole week).
+- On a 24 GB-class GPU: roughly **1–3 cents per image** on RunPod-class pricing, more on SageMaker on-demand plus a cold start per weekly batch (**to be measured in the Phase 0 spike**) → **roughly $5–20 USD/month**. Cold starts weigh more at low volume, so jobs are **batched** (one GPU session generates a character's whole week).
 - With few new images, the **library** matters: approved images are reused across feed posts, PPV bundles and DMs (each use is tracked so a fan is never sold the same image twice).
 
 ## 8. Content and monetisation
@@ -370,7 +370,7 @@ Detected by classifier plus keyword rules on incoming messages: money trouble ("
 No fake deadlines or countdowns, fake "only X left", guilt or jealousy hooks, fake exclusivity claims ("I only talk to you"), pressure after a "no", or selling in reply to emotional disclosures.
 
 ### 10.4 Growth nudges
-- Every character, every fan, on a schedule (e.g. every few days of chatting) and in response to openings ("I'm bored" → "go for a walk, report back").
+- Every character, every fan, on a schedule (e.g. every few days of chatting; on Instagram only inside the 24-hour messaging window, §12) and in response to openings ("I'm bored" → "go for a walk, report back").
 - Shaped by persona mode:
   - *Supportive*: "Proud of you for hitting the gym 3x this week. Call your brother back?"
   - *Domme*: "You're still here at 2am? Pathetic. Log off, sleep, and send me proof you did your workout tomorrow."
@@ -463,7 +463,7 @@ Per character, to a segment (excluding Protected fans automatically), with opera
 
 ### 11.9 LLM provider
 - `IChatModelProvider` interface; per-character model choice.
-- Implementations: **OpenAI-compatible HTTP provider** (works with any compatible endpoint: self-hosted vLLM on RunPod Serverless, or a hosted provider whose terms permit adult content) and **MockChatProvider**.
+- Implementations: **OpenAI-compatible HTTP provider** (works with any compatible endpoint: self-hosted vLLM on the GPU provider, or a hosted provider whose terms permit adult content) and **MockChatProvider**.
 - Separate, cheaper model calls for classification (signals, safety) vs. persona replies.
 - Estimated cost: a few USD/month at v1 volume (**to be confirmed in Phase 0** once a provider is chosen).
 
@@ -486,7 +486,7 @@ Before any real fan, and before every prompt or model change, characters chat wi
 | Platform | v1 approach |
 |---|---|
 | **Fanvue** | Use the official Fanvue API if creator access is granted (checked in Phase 0). **Fallback: Export mode** — the engine produces a ready-to-post bundle (images + caption + price + scheduled time) and a checklist; the operator posts by hand and marks it done; earnings via CSV import; DMs handled manually or pasted in for draft replies. |
-| **Instagram** | Meta Graph API with a Business/Creator account linked to a Facebook Page: content publishing, messaging (Instagram Messaging API), webhooks for DMs. **SFW content only**, enforced by the adapter. Instagram's role: top-of-funnel, linking to Fanvue (never in DMs to fans showing minor signals, §9.1a). |
+| **Instagram** | Meta Graph API with a Business/Creator account linked to a Facebook Page: content publishing, messaging (Instagram Messaging API), webhooks for DMs. **SFW content only**, enforced by the adapter. **AI label mandatory** on photorealistic images (Meta rule since 2 Dec 2026) plus C2PA metadata. **24-hour messaging window**: replies (incl. promotional) only within 24 h of the fan's last message; no proactive messages outside it — so Instagram nudges, check-ins and win-backs happen only inside active conversations. The operator queue is the required human-escalation path. Instagram's role: top-of-funnel, linking to Fanvue (never in DMs to fans showing minor signals, §9.1a). |
 | **Later** | X/Twitter, Reddit, Telegram — v3. |
 
 **No browser automation.** It breaks platform terms and risks bans.
@@ -511,7 +511,7 @@ flowchart LR
   WRK --> DB
   WEB --> DB
   WRK --> BLOB
-  WRK -- GPU jobs --> RP[RunPod Serverless<br/>ComfyUI + image classifiers]
+  WRK -- GPU jobs --> RP[GPU provider ADR-0004<br/>ComfyUI + image classifiers]
   RP -- SFW output --> BLOB
   RP -- NSFW output --> S3[(Amazon S3<br/>NSFW media)]
   OP -. presigned URLs .-> S3
@@ -525,7 +525,7 @@ flowchart LR
 |---|---|---|
 | Runtime | .NET 10 (LTS) | Current long-term support release. |
 | UI | Blazor Web App, Interactive Server render mode | One C# codebase, no separate SPA; fine for a single user. MudBlazor component library for a quick, phone-friendly UI. |
-| Background work | Separate Worker Service (`BackgroundService`) | Long GPU/LLM jobs don't block the UI; scales separately. |
+| Background work | Separate Worker Service (`BackgroundService`) | Long GPU/LLM jobs don't block the UI; scales separately. Cloud-portable: can also run on AWS if the NSFW chat path must leave Azure (ADR-0002). No Azure OpenAI for persona chat. |
 | Queue | Azure Storage Queues | Costs almost nothing; Service Bus is unnecessary at this scale. |
 | Database | Azure SQL Database (free serverless offer) + EF Core | Relational data fits; the free offer covers the expected load; built-in automatic backups (7-day point-in-time restore). |
 | Files | Azure Blob Storage for SFW + Amazon S3 for NSFW media **and NSFW text**, behind `IMediaStore` / `ISensitiveTextStore` | Keeps explicit content off Azure; see §13.3. |
@@ -545,8 +545,8 @@ flowchart LR
 Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW media); only explicit image files live on AWS.
 
 1. **Rating at plan time.** Every content item gets a target rating from its recipe and platform (Instagram is always SFW).
-2. **Upload by rating.** The worker gives the RunPod job a short-lived **upload URL** for the right store: Blob SAS for SFW, S3 presigned PUT for NSFW. RunPod uploads the result directly.
-3. **Confirmed after generation.** The NSFW classifier runs **on RunPod** in the same job. If an image meant as SFW comes out NSFW, or the classifier is unsure, it goes to **S3 (fail-safe)** and is marked NSFW, which also blocks it from Instagram.
+2. **Upload by rating.** The worker gives the GPU job a short-lived **upload URL** for the right store: Blob SAS for SFW, S3 presigned PUT for NSFW. RunPod uploads the result directly.
+3. **Confirmed after generation.** The NSFW classifier runs **on the GPU worker** in the same job. If an image meant as SFW comes out NSFW, or the classifier is unsure, it goes to **S3 (fail-safe)** and is marked NSFW, which also blocks it from Instagram.
 4. **Viewing.** The Blazor UI only renders URLs; the browser fetches the bytes directly from the store using a short-lived signed URL. Azure only stores the metadata (object key, rating, hashes).
 5. **Publishing.** Adapters fetch from the right store; the Instagram adapter refuses anything not rated SFW.
 6. **Credentials.** The AWS access key (an IAM user limited to one bucket: put/get/delete only) is kept in Azure Key Vault.
@@ -571,7 +571,7 @@ Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW 
 4. **The data model has no exploitation tools.** No "whale score", no spend ranking, no vulnerability score, no list of fans sorted by spending. Offers have no countdown/expiry fields, there are no scarcity counters, and there's no "miss you" message type. Building these means changing the schema and every layer above it.
 4a. **No experiments on fans.** No A/B testing or multi-armed bandits on offers, wording, prices or timing to raise conversion. No per-fan "best time to sell" models. The only allowed experiments are on image quality, judged by the operator.
 5. **Prohibited lists are code.** The §9.1 and §6.11 prohibited lists, the minor-contact rule and the dark-pattern detectors are compiled into the `Safety` assembly, not stored in the database or config.
-6. **The build checks the architecture.** Architecture tests (ArchUnitNET) fail the build if any code outside `Safety` creates a cleared type, or any project reaches a platform API without going through the policy. Golden tests fail if known dark-pattern messages pass the output checker.
+6. **The build checks the architecture.** Architecture tests (NetArchTest) fail the build if any code outside `Safety` creates a cleared type, or any project reaches a platform API without going through the policy. Golden tests fail if known dark-pattern messages pass the output checker.
 7. **Wellbeing is woven into the persona prompt compiler.** There's no separate "wellbeing paragraph" to delete. And even with prompts edited, the deterministic output checks still block dark patterns.
 8. **Distribution.**
    - The public showcase contains the engine with **mock providers only**. The production platform adapters (Fanvue, Instagram messaging/publishing), real recipes, prompts, LoRAs and character data are **never published**. A copier gets a demo, not a business.
@@ -582,7 +582,7 @@ Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW 
 src/
   PersonaStudio.Domain/          entities, value objects, policies (no dependencies)
   PersonaStudio.Application/     use cases, interfaces (IImageGenerationProvider, IChatModelProvider, IPlatformAdapter)
-  PersonaStudio.Infrastructure/  EF Core, Blob + S3 media stores, Queues, RunPod, LLM, Meta, Fanvue adapters
+  PersonaStudio.Infrastructure/  EF Core, Blob + S3 media stores, Queues, ComfyUI GPU provider, LLM, Meta, Fanvue adapters
   PersonaStudio.Safety/          banned-term lists, classifiers, Wellbeing Policy Engine, PolicyCleared<T> types (§13.4)
   PersonaStudio.Web/             Blazor UI + webhook endpoints
   PersonaStudio.Worker/          schedulers, generation pipeline, chat pipeline
@@ -590,7 +590,7 @@ tests/
   PersonaStudio.Domain.Tests/
   PersonaStudio.Application.Tests/
   PersonaStudio.Safety.Tests/    golden tests for blocks, caps, dark patterns
-  PersonaStudio.ArchitectureTests/ ArchUnitNET rules enforcing §13.4
+  PersonaStudio.ArchitectureTests/ NetArchTest rules enforcing §13.4
   PersonaStudio.IntegrationTests/ Testcontainers (SQL Server, Azurite)
 workflows/                       ComfyUI workflow JSON (versioned)
 infra/                           Bicep
@@ -607,10 +607,10 @@ docs/                            PRD, ADRs, architecture
 | Key Vault, Storage Queues | < $1 |
 | Container registry (GHCR free, or ACR Basic ~$5) | $0–5 |
 | App Insights (sampled, under free allowance) | $0 |
-| RunPod Serverless GPU (~400 generations, batched) | $4–12 |
+| GPU (~400 generations, weekly batches; SageMaker async or RunPod) | $5–20 |
 | LLM (chat + classification) | $3–15 |
-| LoRA training (occasional, on RunPod pods) | ~$1–3 per training run |
-| **Total** | **≈ $10–40 / month** |
+| LoRA training (occasional, on a GPU instance) | ~$1–5 per training run |
+| **Total** | **≈ $10–50 / month** |
 
 Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set inside the engine.
 
@@ -677,7 +677,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 
 | Phase | Scope |
 |---|---|
-| **Phase 0 — Spikes (1–2 wks)** | Check Fanvue API access; RunPod ComfyUI serverless proof of concept with one LoRA; LLM provider choice and terms check; cost measurement; Azure and AWS content-policy check; model licence check; Meta app setup. Write ADRs. |
+| **Phase 0 — Spikes (1–2 wks)** | Research done (`docs/phase-0-findings.md`). Remaining: written confirmations (findings §9); Fanvue API access; ComfyUI GPU proof of concept with one LoRA (ADR-0004); LLM provider choice and terms check; cost measurement; Azure and AWS content-policy check; model licence check; Meta app setup. Write ADRs. |
 | **Phase 1 — Foundation** | Solution skeleton, Docker Compose, EF Core schema, Identity + 2-factor login, Bicep, GitHub Actions, mock providers, audit log, **`Safety` core + `PolicyCleared<T>` + architecture tests from day one**, kill switch, `SensitiveText` storage. |
 | **Phase 2 — Characters & images (v1a)** | Character editor + wizard, appearance versions, phases, visibility rules, **niches**, recipes, generation pipeline, safety layers 1–4, approval queue, library. |
 | **Phase 3 — Publishing (v1b)** | Calendar + scheduler, captions, Instagram adapter, Fanvue adapter / export mode, C2PA, character backup/export, retirement flow. |
@@ -694,8 +694,10 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 | Risk | Mitigation |
 |---|---|
 | Fanvue API not available for this account | Export mode is a full first-class path. |
+| **GPU provider forbids adult content** (RunPod's terms appear to) | ADR-0004: provider-neutral ComfyUI container; SageMaker async as primary; written confirmation before launch. |
+| **Model licences** (InsightFace/InstantID non-commercial; FLUX.1 [dev] needs a paid licence) | ADR-0005: licence recorded per model; licence-safe consistency stack. |
 | **Cloud terms on hosting explicit content** | NSFW media and text on S3, never on Azure (§13.3). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
-| LLM provider terms prohibit adult chat | Pluggable provider; self-hosted open-weights model on RunPod as a backup. |
+| LLM provider terms prohibit adult chat | Pluggable provider; self-hosted open-weights model on the GPU provider as a backup. |
 | LoRA physique drift (bulk/cut) | Per-phase LoRAs; testing in Phase 2. |
 | Instagram account restrictions for AI personas | Clear AI labels, SFW only, conservative posting rate. |
 | Chargebacks / disputes | Clear PPV descriptions; audit log of what was delivered. |
@@ -718,7 +720,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - Fixed traits added to prompts in v1, automatic checks in v2; body composition is a time-varying trait with phases; mutable traits configured per character; dated appearance versions.
 - Visibility rules can be hard or soft; soft rules use random, non-regular timing.
 - Characters may propose changes; subscribers are polled; the operator decides.
-- Image generation via ComfyUI on RunPod Serverless behind an interface; LoRAs trained outside the engine and registered.
+- Image generation via ComfyUI behind a provider-neutral interface (GPU provider per ADR-0004); LoRAs trained outside the engine and registered.
 - Realistic by default, stylised available per character. Video later. Human approval required.
 - 3 content items/character/**week** to start (a PPV set = 1 item); adjustable per character.
 - All content types; custom requests in v2; manual pricing; revenue + tax reports.
