@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\PersonaStudio.Domain\PersonaStudio.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- ADR-0008: internals are visible to the Safety tests only. Nothing else may construct PolicyCleared<T>. -->
+    <InternalsVisibleTo Include="PersonaStudio.Safety.Tests" />
+  </ItemGroup>
+</Project>

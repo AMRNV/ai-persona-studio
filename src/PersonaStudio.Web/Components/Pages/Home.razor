@@ -1,0 +1,80 @@
+@page "/"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Content
+@using PersonaStudio.Domain.Fans
+@using PersonaStudio.Domain.Audit
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject TimeProvider Time
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Dashboard · Persona Studio</PageTitle>
+
+<h1>Dashboard</h1>
+
+<section class="mb-4 p-3 border rounded @(globalPause ? "border-danger" : "border-success")">
+    <h2 class="h5">Kill switch</h2>
+    @if (globalPause)
+    {
+        <p class="text-danger fw-bold">All auto-sending and publishing is paused.</p>
+        <button class="btn btn-success" @onclick="ResumeAll">Resume everything</button>
+    }
+    else
+    {
+        <p>Auto-sending and publishing are running.</p>
+        <button class="btn btn-danger" @onclick="PauseAll">Pause everything</button>
+    }
+</section>
+
+<section class="row g-3">
+    <div class="col-6 col-md-3"><div class="p-3 border rounded"><div class="h3">@graduated</div>Fans graduated</div></div>
+    <div class="col-6 col-md-3"><div class="p-3 border rounded"><div class="h3">@protectedFans</div>Fans protected</div></div>
+    <div class="col-6 col-md-3"><div class="p-3 border rounded"><div class="h3">@inReview</div>Items awaiting approval</div></div>
+    <div class="col-6 col-md-3"><div class="p-3 border rounded"><div class="h3">@characters</div>Characters</div></div>
+</section>
+
+@code {
+    private bool globalPause;
+    private int graduated;
+    private int protectedFans;
+    private int inReview;
+    private int characters;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var killSwitch = await new EfKillSwitch(db).GetAsync(CancellationToken.None);
+        globalPause = killSwitch.GlobalPause;
+        graduated = await db.Persons.CountAsync(p => p.Standing == FanStanding.Graduated);
+        protectedFans = await db.Persons.CountAsync(p => p.Standing == FanStanding.Protected || p.Standing == FanStanding.Returning);
+        inReview = await db.ContentItems.CountAsync(c => c.State == ContentState.InReview);
+        characters = await db.Characters.CountAsync();
+    }
+
+    private Task PauseAll() => SetPauseAsync(true);
+
+    private Task ResumeAll() => SetPauseAsync(false);
+
+    private async Task SetPauseAsync(bool pause)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User.Identity?.Name ?? "operator";
+        var now = Time.GetUtcNow();
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var killSwitch = await new EfKillSwitch(db).GetAsync(CancellationToken.None);
+        if (pause)
+        {
+            killSwitch.PauseAll(user, now);
+        }
+        else
+        {
+            killSwitch.ResumeAll(user, now);
+        }
+
+        db.AuditEvents.Add(AuditEvent.Create(now, AuditCategory.Operations, pause ? "kill-switch-on" : "kill-switch-off", user));
+        await db.SaveChangesAsync();
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Only the Safety assembly may change a person's protection standing (ADR-0008). -->
+    <InternalsVisibleTo Include="PersonaStudio.Safety" />
+    <InternalsVisibleTo Include="PersonaStudio.Domain.Tests" />
+  </ItemGroup>
+</Project>

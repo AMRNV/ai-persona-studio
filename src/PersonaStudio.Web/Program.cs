@@ -1,0 +1,90 @@
+using Azure.Identity;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using PersonaStudio.Infrastructure;
+using PersonaStudio.Infrastructure.Persistence;
+using PersonaStudio.Web.Components;
+using PersonaStudio.Web.Components.Account;
+using PersonaStudio.Web.Endpoints;
+using PersonaStudio.Web.Security;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Secrets come from Key Vault in Azure (managed identity) and user-secrets locally (ADR-0002).
+if (builder.Configuration["KeyVault:Uri"] is { Length: > 0 } vaultUri)
+{
+    builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), new DefaultAzureCredential());
+}
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+builder.Services.AddPersonaStudioCore(builder.Configuration);
+
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<IdentityRedirectManager>();
+builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultScheme = IdentityConstants.ApplicationScheme;
+        options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
+    })
+    .AddIdentityCookies();
+
+builder.Services.AddAuthorizationBuilder().AddOperatorPolicy();
+
+builder.Services.AddIdentityCore<ApplicationUser>(options =>
+    {
+        options.SignIn.RequireConfirmedAccount = true;
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        options.Password.RequiredLength = 14;
+    })
+    .AddEntityFrameworkStores<PersonaStudioDbContext>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders();
+
+builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+builder.Services.AddSingleton(builder.Configuration.GetSection(MetaOptions.SectionName).Get<MetaOptions>() ?? new MetaOptions());
+builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+builder.Services.AddHealthChecks();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseMigrationsEndPoint();
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<PersonaStudioDbContext>().Database.MigrateAsync();
+}
+else
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+
+await OperatorSeeder.SeedAsync(
+    app.Services,
+    app.Configuration.GetSection(OperatorAccountOptions.SectionName).Get<OperatorAccountOptions>() ?? new OperatorAccountOptions(),
+    app.Logger);
+
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseHttpsRedirection();
+
+app.UseAuthentication();
+app.UseMiddleware<RequireTwoFactorMiddleware>();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+app.MapAdditionalIdentityEndpoints();
+app.MapWebhookEndpoints();
+app.MapHealthChecks("/healthz").AllowAnonymous();
+
+await app.RunAsync();

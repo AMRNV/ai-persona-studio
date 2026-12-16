@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PersonaStudio.Application/PersonaStudio.Application.csproj" />
+    <Project Path="src/PersonaStudio.Domain/PersonaStudio.Domain.csproj" />
+    <Project Path="src/PersonaStudio.Infrastructure/PersonaStudio.Infrastructure.csproj" />
+    <Project Path="src/PersonaStudio.Safety/PersonaStudio.Safety.csproj" />
+    <Project Path="src/PersonaStudio.Web/PersonaStudio.Web.csproj" />
+    <Project Path="src/PersonaStudio.Worker/PersonaStudio.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PersonaStudio.ArchitectureTests/PersonaStudio.ArchitectureTests.csproj" />
+    <Project Path="tests/PersonaStudio.Domain.Tests/PersonaStudio.Domain.Tests.csproj" />
+    <Project Path="tests/PersonaStudio.Safety.Tests/PersonaStudio.Safety.Tests.csproj" />
+  </Folder>
+</Solution>

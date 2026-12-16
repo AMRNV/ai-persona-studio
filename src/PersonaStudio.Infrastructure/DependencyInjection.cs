@@ -1,0 +1,129 @@
+using Amazon.Runtime;
+using Amazon.S3;
+using Azure.Storage.Blobs;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PersonaStudio.Application.Abstractions;
+using PersonaStudio.Application.Messaging;
+using PersonaStudio.Domain.Common;
+using PersonaStudio.Infrastructure.Persistence;
+using PersonaStudio.Infrastructure.Providers;
+using PersonaStudio.Infrastructure.Storage;
+using PersonaStudio.Safety.Policy;
+
+namespace PersonaStudio.Infrastructure;
+
+public enum ProviderMode
+{
+    /// <summary>Mock providers and in-memory stores; no cloud accounts needed (demo mode).</summary>
+    Mock = 1,
+
+    /// <summary>Real storage and providers.</summary>
+    Real = 2,
+}
+
+public sealed class StorageOptions
+{
+    public const string SectionName = "Storage";
+
+    /// <summary>Azure Blob connection string (Azurite locally). SFW media only.</summary>
+    public string? SfwBlobConnectionString { get; set; }
+
+    public string SfwContainer { get; set; } = "sfw-media";
+
+    /// <summary>S3 endpoint override (MinIO locally); empty for AWS.</summary>
+    public string? NsfwS3ServiceUrl { get; set; }
+
+    public string NsfwS3Region { get; set; } = "ca-central-1";
+
+    public string NsfwS3Bucket { get; set; } = "persona-studio-nsfw";
+
+    public string? NsfwS3AccessKey { get; set; }
+
+    public string? NsfwS3SecretKey { get; set; }
+}
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddPersonaStudioCore(this IServiceCollection services, IConfiguration configuration)
+    {
+        var mode = configuration.GetValue("Providers:Mode", ProviderMode.Mock);
+
+        services.AddSingleton(TimeProvider.System);
+
+        // Wellbeing settings are validated against the compiled-in limits; invalid config fails startup.
+        var wellbeing = configuration.GetSection(WellbeingOptions.SectionName).Get<WellbeingOptions>() ?? new WellbeingOptions();
+        services.AddSingleton(wellbeing);
+        services.AddSingleton<WellbeingPolicyEngine>();
+
+        // Factory for Blazor components and background services; scoped context for everything else.
+        services.AddDbContextFactory<PersonaStudioDbContext>(
+            options => options.UseSqlServer(configuration.GetConnectionString("PersonaStudio")
+                                            ?? throw new InvalidOperationException("Connection string 'PersonaStudio' is missing.")),
+            ServiceLifetime.Scoped);
+        services.AddScoped<IAuditLog, EfAuditLog>();
+        services.AddScoped<IKillSwitch, EfKillSwitch>();
+        services.AddScoped<MessageDispatcher>();
+
+        if (mode == ProviderMode.Mock)
+        {
+            AddMocks(services);
+        }
+        else
+        {
+            AddReal(services, configuration);
+        }
+
+        return services;
+    }
+
+    private static void AddMocks(IServiceCollection services)
+    {
+        services.AddSingleton<IImageGenerationProvider, MockImageGenerationProvider>();
+        services.AddSingleton<IChatModelProvider, MockChatModelProvider>();
+        services.AddSingleton<IMediaStoreRouter>(new MediaStoreRouter(new InMemoryMediaStore(), new InMemoryMediaStore()));
+        services.AddSingleton<ISensitiveTextStore, InMemorySensitiveTextStore>();
+        foreach (var platform in Enum.GetValues<Platform>())
+        {
+            services.AddSingleton<IPlatformAdapter>(sp => new MockPlatformAdapter(platform, sp.GetRequiredService<ILogger<MockPlatformAdapter>>()));
+        }
+    }
+
+    private static void AddReal(IServiceCollection services, IConfiguration configuration)
+    {
+        var storage = configuration.GetSection(StorageOptions.SectionName).Get<StorageOptions>() ?? new StorageOptions();
+
+        var s3Config = new AmazonS3Config { RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(storage.NsfwS3Region) };
+        if (!string.IsNullOrEmpty(storage.NsfwS3ServiceUrl))
+        {
+            s3Config.ServiceURL = storage.NsfwS3ServiceUrl;
+            s3Config.ForcePathStyle = true;
+        }
+
+        IAmazonS3 s3 = storage.NsfwS3AccessKey is { Length: > 0 } key
+            ? new AmazonS3Client(new BasicAWSCredentials(key, storage.NsfwS3SecretKey), s3Config)
+            : new AmazonS3Client(s3Config);
+
+        var blobContainer = new BlobContainerClient(
+            storage.SfwBlobConnectionString ?? throw new InvalidOperationException("Storage:SfwBlobConnectionString is missing."),
+            storage.SfwContainer);
+
+        services.AddSingleton(s3);
+        services.AddSingleton<IMediaStoreRouter>(new MediaStoreRouter(new AzureBlobMediaStore(blobContainer), new S3MediaStore(s3, storage.NsfwS3Bucket)));
+        services.AddSingleton<ISensitiveTextStore>(new S3SensitiveTextStore(s3, storage.NsfwS3Bucket));
+
+        var chat = configuration.GetSection(ChatModelOptions.SectionName).Get<ChatModelOptions>() ?? new ChatModelOptions();
+        services.AddSingleton(chat);
+        services.AddHttpClient<IChatModelProvider, OpenAiCompatibleChatProvider>();
+
+        // GPU provider (ADR-0004) and platform adapters (ADR-0007) arrive in Phases 2–4; until then
+        // image generation and publishing stay on mocks / export mode even in Real mode.
+        services.AddSingleton<IImageGenerationProvider, MockImageGenerationProvider>();
+        foreach (var platform in Enum.GetValues<Platform>())
+        {
+            services.AddSingleton<IPlatformAdapter>(sp => new MockPlatformAdapter(platform, sp.GetRequiredService<ILogger<MockPlatformAdapter>>()));
+        }
+    }
+}

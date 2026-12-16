@@ -1,0 +1,76 @@
+@page "/characters"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+
+<PageTitle>Characters · Persona Studio</PageTitle>
+
+<h1>Characters</h1>
+
+<table class="table table-sm">
+    <thead><tr><th>Name</th><th>Persona</th><th>Canon age</th><th>Time zone</th><th>Status</th></tr></thead>
+    <tbody>
+        @foreach (var c in list)
+        {
+            <tr><td>@c.DisplayName</td><td>@c.PersonaMode</td><td>@c.CanonAge</td><td>@c.TimeZoneId</td><td>@c.Status</td></tr>
+        }
+    </tbody>
+</table>
+
+<h2 class="h5 mt-4">New character (draft)</h2>
+<div class="row g-2" style="max-width: 40rem">
+    <div class="col-12"><input class="form-control" placeholder="Display name" @bind="name" /></div>
+    <div class="col-4"><input class="form-control" type="number" min="21" placeholder="Canon age" @bind="age" /></div>
+    <div class="col-8"><input class="form-control" placeholder="Time zone, e.g. America/Toronto" @bind="timeZone" /></div>
+    <div class="col-8">
+        <select class="form-select" @bind="persona">
+            @foreach (var mode in Enum.GetValues<PersonaMode>())
+            {
+                <option value="@mode">@mode</option>
+            }
+        </select>
+    </div>
+    <div class="col-4"><button class="btn btn-primary w-100" @onclick="CreateAsync">Create</button></div>
+    @if (error is not null)
+    {
+        <div class="col-12 text-danger">@error</div>
+    }
+</div>
+
+@code {
+    private List<Character> list = [];
+    private string name = string.Empty;
+    private int age = Character.MinimumCanonAge;
+    private string timeZone = "America/Toronto";
+    private PersonaMode persona = PersonaMode.Supportive;
+    private string? error;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        list = await db.Characters.AsNoTracking().OrderBy(c => c.DisplayName).ToListAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        error = null;
+        try
+        {
+            var character = Character.Create(name, age, timeZone, persona);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Characters.Add(character);
+            await db.SaveChangesAsync();
+            name = string.Empty;
+            await LoadAsync();
+        }
+        catch (DomainRuleException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}
