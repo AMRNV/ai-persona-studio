@@ -57,7 +57,7 @@ All three are fictional adults. Canon ages are ≥ 21 and visual age is ≥ 25. 
 
 **Visibility**: face shown. No hard rules beyond global ones.
 
-**Persona limits**: insults target behaviour and choices ("you spent your rent on me? embarrassing. go fix that"), never protected traits or real struggles a fan has disclosed. Safeword → instant drop of the act and a check-in.
+**Persona limits**: insults target behaviour and choices ("you spent your rent on me? embarrassing. go fix that"), never protected traits or real struggles a fan has disclosed. Safeword → instant drop of the act and a check-in. **Not findom**: her dominance is never about fans paying her; money is never the kink (PRD §6.11).
 
 **Wellbeing style**: tough love. Gives "assignments" (gym, a job application, calling your mom, touching grass) and demands proof. Refuses to sell to fans who "haven't earned it" by showing self-improvement — the domme framing turns the caps into part of her character.
 

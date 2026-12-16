@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.2 — for review, no code yet |
+| **Status** | Draft v0.3 — for review, no code yet |
 | **Owner** | Repository owner (sole operator) |
 | **Repo** | `ai-persona-studio` (private) |
 | **Stack** | .NET 10 (LTS), C#, Blazor Web App, Azure SQL, Azure Container Apps, RunPod (GPU) |
@@ -21,11 +21,14 @@ Persona Studio is a single-operator engine for running several **fictional, adul
 
 It is also a portfolio project: clean architecture, tests, infrastructure as code, and CI/CD.
 
+### Long-term goal (north star)
+**Help every fan leave Fanvue, Instagram and apps like them for good.** The best possible outcome for a fan is to **graduate**: they no longer need parasocial content, because they've built a life with real people, skills and self-respect. Characters get fans there a little at a time. Revenue pays for the engine to exist; graduation is what it's *for*. Graduation means leaving these apps entirely — **never** moving the fan to another paid channel (see §10.7).
+
 ## 2. Goals and non-goals
 
 ### Goals (v1)
 - G1: Run 3 characters (up to 20 later) with distinct personalities, looks, content styles and price points.
-- G2: Generate about 3 approved images per character per day at a recognisable consistency.
+- G2: Generate about **3 approved images per character per week** at a recognisable consistency (adjustable per character later).
 - G3: A phone-friendly approval queue. **Nothing is published without operator approval** in v1.
 - G4: Answer DMs in character with per-fan memory, in mixed mode: auto-send routine messages, queue sensitive ones for the operator.
 - G5: Schedule and publish to Instagram via the official API. For Fanvue, publish via its official API where access allows, otherwise through export bundles.
@@ -48,6 +51,8 @@ It is also a portfolio project: clean architecture, tests, infrastructure as cod
 4. **Adult and fictional only.** Characters are clearly 18+ (canon age ≥ 21, look ≥ 25) and never look like real people.
 5. **Distinct, not cookie-cutter.** Personality, looks, content style, explicitness and voice are separate settings, so characters really differ.
 6. **Operator has the final say.** The system proposes; the operator approves.
+7. **Ethics by construction.** The protections are part of the code's structure, not a setting. Turning the engine into a dark-pattern money machine should need a rewrite of its core, not a config change (§13.4).
+8. **Graduation is success.** A fan leaving to live their life is celebrated and counted as a win (§10.7).
 
 ## 4. Glossary
 
@@ -65,6 +70,9 @@ It is also a portfolio project: clean architecture, tests, infrastructure as cod
 | **PPV** | Pay-per-view: locked content unlocked by a one-off payment, in a post or a DM. |
 | **Growth nudge** | An in-character message encouraging real-world self-improvement. |
 | **Protected fan** | A fan whose selling is switched off (distress signals, spending cap reached, self-limit). |
+| **Graduated fan** | A fan who has left to focus on life. Permanently never sold to or won back. |
+| **Niche** | A content focus or kink (feet, latex, muscle worship…) defined as data, so new ones can be added without code. |
+| **Sensitive text** | Any NSFW text (prompts, captions, recipe templates, explicit DMs). Stored in S3, not Azure. |
 
 ## 5. Users
 
@@ -133,7 +141,17 @@ A calendar of events (vacation, birthday, competition day, sick day, "new apartm
 ### 6.10 Wellbeing settings
 Every character has the global minimum (§10). Per character, above that minimum: nudge frequency, nudge style and themes (fitness, social, career, finances, creativity).
 
-### 6.11 Character creation wizard
+### 6.11 Niches and kinks (extensible)
+Characters can lean into niches the operator hasn't thought of yet, so niches are **data, not code**:
+- A **Niche** definition: name, description, focus type (`BodyRegion`, `Material/Clothing`, `Scenario`, `Dynamic`, `Aesthetic`), visual vocabulary for prompts, negative vocabulary, compatible recipes, chat vocabulary and tone notes, explicitness range, and **which platforms allow it**.
+- A character can have several niches, each with a weight (main focus vs. occasional).
+- Niches drive recipes, visibility rules (feet-only = a `BodyRegion` niche + hard visibility rules), captions and chat.
+- The character wizard can suggest niches; new niche definitions can be drafted by the LLM and edited by the operator.
+- **Every new niche goes through the safety gate before it can be used**: checked against the **global prohibited list** (§9.1) and each platform's rules. The prohibited list is code, not data (§13.4).
+- **Prohibited regardless of platform** (beyond §9.1): **financial domination ("findom", "paypig", pay-to-be-humiliated)** and any dynamic where spending money *is* the kink — incompatible with §10; age play; non-consent; incest; bestiality; real people; extreme injury/gore; copyrighted or trademarked characters (cosplay must be of original designs).
+- Examples of niches that fit: feet, hands, legs, stockings/nylons, latex/leather, muscle worship, tattoos/piercings, gothic/alt aesthetics, stylised fantasy (original monster-girl/elf designs, clearly adult), giantess (stylised).
+
+### 6.12 Character creation wizard
 Prompt → the LLM drafts a full profile (identity, personality, voice samples, appearance, content profile, wellbeing style) → the operator edits → the engine generates a **reference sheet** (front, side, ¾, body, tattoo close-ups) → the operator picks the best → those images become the LoRA training set (training happens outside the engine in v1, then gets registered).
 
 ## 7. Image generation
@@ -173,10 +191,12 @@ A recipe = content type + prompt template + framing + allowed outfit/location ta
 - Explicit image bytes **never pass through Azure**: the GPU job uploads straight to S3, and the admin UI's browser loads them straight from S3.
 - **C2PA "AI-generated" metadata** on every exported image (always on); visible watermark/handle optional per character and platform.
 - Rejected images: metadata (prompt, seed, reason) kept forever for tuning; image file deleted after 30 days.
+- **NSFW text goes to S3 as well** (see §13.3, "Sensitive text").
 
 ### 7.8 Volume and cost
-- v1 target: about 3 approved images/character/day → about 270/month for 3 characters. Assume about 3 generations per approved image → **about 800 GPU generations/month**.
-- RunPod Serverless on a 24 GB-class GPU: roughly **1–3 cents per image** including cold starts (**estimate, to be checked in Phase 0**) → **roughly $10–25 USD/month**.
+- v1 target: about **3 approved images/character/week** → about 40/month for 3 characters. Assume about 3 generations per approved image → **about 120 GPU generations/month**.
+- RunPod Serverless on a 24 GB-class GPU: roughly **1–3 cents per image** including cold starts (**estimate, to be checked in Phase 0**) → **roughly $2–5 USD/month**. Cold starts weigh more at low volume, so jobs are **batched** (one GPU session generates a character's whole week).
+- With few new images, the **library** matters: approved images are reused across feed posts, PPV bundles and DMs (each use is tracked so a fan is never sold the same image twice).
 
 ## 8. Content and monetisation
 
@@ -211,12 +231,27 @@ Manual per character in v1. Price changes are logged.
 | 3. Output image classifiers | After generation, before the approval queue | Age-estimation on every detected face; **any face estimated < 25 → blocked and held for manual review**. NSFW level classifier vs. platform/recipe ceiling. |
 | 4. No real-person references | Upload time | Only engine-generated images or operator-attested synthetic images can be used as references. No uploads of real people. |
 
-Every block is written to the audit log with the reason and layer.
+Every block is written to the audit log with the reason and layer (blocked text itself is not kept, see §13.3).
+
+### 9.1a Minor-contact protection (DMs)
+Instagram allows users from age 13, so **a minor can DM a character there**. Fanvue verifies age, but people lie.
+- **Instagram DMs are never flirtatious or sexual, for any fan.** Instagram personas talk like a friendly public creator account, full stop.
+- Any sign a fan may be under 18 (stated age, school grade, "my mom took my phone", etc.) → **immediately**: no more persona replies, a neutral closing message, no Fanvue link ever sent to that account, the fan is blocked from the funnel, and the operator is alerted to report/block on the platform.
+- This rule is part of the policy core (§13.4) and cannot be turned off.
+
+### 9.1b Fan-sent media
+In v1 the engine **never downloads, stores or processes images or videos fans send**. The operator sees them on the platform only. This keeps unknown — possibly illegal — material out of our storage. Fan text is processed normally.
+
+### 9.1c Kill switch
+One button (and an API call) that **pauses all auto-sending and publishing** instantly, globally or per character. Pending items stay queued. Used for emergencies, platform warnings, or when the operator is away.
 
 ### 9.2 Legal notes (Canada, not legal advice)
 - Canadian law (Criminal Code s. 163.1) treats **drawn, stylised and AI-generated depictions** of persons under 18 the same as real ones. The age safeguards apply to **stylised characters too**, not only realistic ones.
 - Fan personal data (DM content, memory) falls under **PIPEDA**: purpose limitation, safeguards, and deletion on request. Fan memory must be deletable per fan.
 - Platform terms (Fanvue AI-creator rules, Meta policies) are checked again at each integration milestone.
+- **Image-model licences**: some popular models (and some LoRAs) prohibit commercial use. Every model/LoRA in the registry records its licence; non-commercial ones can't be used for published content.
+- **Copyright/trademarks**: no copyrighted characters, brand logos or real artworks in prompts (added to the banned list).
+- **AI-content transparency laws** (e.g. the EU AI Act's labelling duties, in force since Aug 2026 for fans in the EU) are covered by the always-on AI labels and C2PA metadata; re-check yearly.
 
 ### 9.3 Audit log
 Append-only records for: generation (prompt, negative prompt, model, LoRAs, seed, workflow version), QC results, safety blocks, approvals/rejections (who and when), publications (platform, post ID), messages auto-sent vs. operator-approved, cap and protection events.
@@ -269,7 +304,13 @@ No fake deadlines or countdowns, fake "only X left", guilt or jealousy hooks, fa
 - Fan segments are deliberately simple and used to **restrict** selling, not to target big spenders: `New`, `Regular`, `Lapsed`, `Protected`. There is no "whale" segment.
 
 ### 10.6 Wellbeing metrics (on the dashboard next to revenue)
-Nudges sent, commitments followed up, fans protected, caps reached, crisis escalations, fans who left "to focus on life".
+Nudges sent, commitments followed up, fans protected, caps reached, crisis escalations, **fans graduated**, months from first message to graduation. **Graduations are the headline number on the dashboard**, above revenue.
+
+### 10.7 Graduation
+- **Graduation triggers**: a fan says they're leaving to focus on life, reports big milestones (new relationship, job, consistent gym habit), or the character's periodic **"life check-in"** (configurable, e.g. every 3 months) suggests they're ready.
+- Characters **actively suggest graduating** when a fan is doing well, in voice. Supportive: "honestly? you don't need me anymore. go live it 💛". Domme: "you're finally not pathetic. get out of here before you relapse."
+- On graduation: congratulate, explain how to cancel the subscription on the platform, mark the fan **Graduated** (permanent: no selling, no win-back, no mass messages). If they come back on their own, the character is kind but asks how life is going, and selling stays off for 30 days.
+- **Never direct fans to another paid channel** (another site, Telegram, a "private" link). That would break platform terms and defeat the goal. Graduation means leaving apps like these, not moving.
 
 ## 11. Messaging
 
@@ -329,7 +370,7 @@ Per character, to a segment (excluding Protected fans automatically), with opera
 | Platform | v1 approach |
 |---|---|
 | **Fanvue** | Use the official Fanvue API if creator access is granted (checked in Phase 0). **Fallback: Export mode** — the engine produces a ready-to-post bundle (images + caption + price + scheduled time) and a checklist; the operator posts by hand and marks it done; earnings via CSV import; DMs handled manually or pasted in for draft replies. |
-| **Instagram** | Meta Graph API with a Business/Creator account linked to a Facebook Page: content publishing, messaging (Instagram Messaging API), webhooks for DMs. **SFW content only**, enforced by the adapter. Instagram's role: top-of-funnel, linking to Fanvue. |
+| **Instagram** | Meta Graph API with a Business/Creator account linked to a Facebook Page: content publishing, messaging (Instagram Messaging API), webhooks for DMs. **SFW content only**, enforced by the adapter. Instagram's role: top-of-funnel, linking to Fanvue (never in DMs to fans showing minor signals, §9.1a). |
 | **Later** | X/Twitter, Reddit, Telegram — v3. |
 
 **No browser automation.** It breaks platform terms and risks bans.
@@ -371,7 +412,7 @@ flowchart LR
 | Background work | Separate Worker Service (`BackgroundService`) | Long GPU/LLM jobs don't block the UI; scales separately. |
 | Queue | Azure Storage Queues | Costs almost nothing; Service Bus is unnecessary at this scale. |
 | Database | Azure SQL Database (free serverless offer) + EF Core | Relational data fits; the free offer covers the expected load; built-in automatic backups (7-day point-in-time restore). |
-| Files | Azure Blob Storage for SFW + Amazon S3 for NSFW, behind `IMediaStore` | Keeps explicit content off Azure; see §13.3. |
+| Files | Azure Blob Storage for SFW + Amazon S3 for NSFW media **and NSFW text**, behind `IMediaStore` / `ISensitiveTextStore` | Keeps explicit content off Azure; see §13.3. |
 | Hosting | Azure Container Apps (consumption plan) | Monthly free grant; scale-to-zero for the worker; same Docker images run locally. |
 | Secrets | Azure Key Vault + Managed Identity | No secrets in config or the repo. |
 | Auth | ASP.NET Core Identity + TOTP 2-factor login; one admin account; optional IP allowlist | Works on Azure and locally without depending on Entra; the webhook endpoints are separate and verified by signature. |
@@ -395,26 +436,51 @@ Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW 
 6. **Credentials.** The AWS access key (an IAM user limited to one bucket: put/get/delete only) is kept in Azure Key Vault.
 7. **Local dev.** Azurite emulates Blob; **MinIO** (an S3-compatible server in Docker) emulates S3.
 
-### 13.4 Solution structure
+**Sensitive text (NSFW text in S3).** Explicit text is kept off Azure the same way as images:
+- Covered: prompts and negative prompts of NSFW generations, NSFW recipe templates, NSFW niche vocabulary, NSFW captions, and (pending OQ-6) explicit DM bodies.
+- In code, such fields are a `SensitiveText` type instead of `string`. SQL stores only a **pointer** (S3 key), a hash, a rating and a **non-explicit summary** for lists and search ("PPV set, lingerie, bedroom"). The text is loaded from S3 only when needed (building a prompt, showing an editor).
+- Text is rated by the same classifier; **unsure → S3** (fail-safe).
+- **Blocked prompts** (safety layers 1–2) are **not stored in full anywhere**: only a hash, the rule that matched and a redacted excerpt. Potentially illegal text is never kept.
+- The audit log references S3 keys for sensitive fields.
+- S3 bucket: private, server-side encryption on, versioning on, access only via the bucket-scoped IAM key.
+
+### 13.4 Ethics by construction (tamper resistance)
+**Goal:** someone who copies this code from GitHub shouldn't be able to turn it into a predatory money machine by flipping a setting or deleting a file. Removing the protections should take about as much work as writing the engine from scratch.
+
+**Honest limit:** no code can stop a determined person who rewrites it. These measures make abuse **expensive**, not impossible; the distribution rules below carry the rest.
+
+1. **The type system enforces the policy.** Platform adapters can only send a `PolicyCleared<OutboundMessage>` or `PolicyCleared<SalesOffer>`. These types are `sealed` with `internal` constructors inside the `Safety` assembly, which only the `WellbeingPolicyEngine` can create. There is **no** adapter method that takes a raw string. Removing the policy means rewriting every adapter, the chat pipeline and the publishing pipeline.
+2. **The policy is the pipeline, not a plugin.** No `IWellbeingPolicy` interface to swap, no DI registration to remove, no feature flag, no "disable" setting. Tests use the real engine, not mocks.
+3. **Config can only tighten.** Caps, offer frequency limits and cooldowns have **hard-coded ceilings**. Values above them make startup fail. Protected and Graduated states are time-locked: the operator can't clear them early.
+4. **The data model has no exploitation tools.** No "whale score", no spend ranking, no vulnerability score, no list of fans sorted by spending. Offers have no countdown/expiry fields, there are no scarcity counters, and there's no "miss you" message type. Building these means changing the schema and every layer above it.
+5. **Prohibited lists are code.** The §9.1 and §6.11 prohibited lists, the minor-contact rule and the dark-pattern detectors are compiled into the `Safety` assembly, not stored in the database or config.
+6. **The build checks the architecture.** Architecture tests (ArchUnitNET) fail the build if any code outside `Safety` creates a cleared type, or any project reaches a platform API without going through the policy. Golden tests fail if known dark-pattern messages pass the output checker.
+7. **Wellbeing is woven into the persona prompt compiler.** There's no separate "wellbeing paragraph" to delete. And even with prompts edited, the deterministic output checks still block dark patterns.
+8. **Distribution.**
+   - The public showcase contains the engine with **mock providers only**. The production platform adapters (Fanvue, Instagram messaging/publishing), real recipes, prompts, LoRAs and character data are **never published**. A copier gets a demo, not a business.
+   - **Licence**: the public repo is published *without* an open-source licence ("all rights reserved": readable, not reusable), or under an ethical-use licence (see OQ-7).
+
+### 13.5 Solution structure
 ```
 src/
   PersonaStudio.Domain/          entities, value objects, policies (no dependencies)
   PersonaStudio.Application/     use cases, interfaces (IImageGenerationProvider, IChatModelProvider, IPlatformAdapter)
   PersonaStudio.Infrastructure/  EF Core, Blob + S3 media stores, Queues, RunPod, LLM, Meta, Fanvue adapters
-  PersonaStudio.Safety/          banned-term lists, classifiers, Wellbeing Policy Engine
+  PersonaStudio.Safety/          banned-term lists, classifiers, Wellbeing Policy Engine, PolicyCleared<T> types (§13.4)
   PersonaStudio.Web/             Blazor UI + webhook endpoints
   PersonaStudio.Worker/          schedulers, generation pipeline, chat pipeline
 tests/
   PersonaStudio.Domain.Tests/
   PersonaStudio.Application.Tests/
   PersonaStudio.Safety.Tests/    golden tests for blocks, caps, dark patterns
+  PersonaStudio.ArchitectureTests/ ArchUnitNET rules enforcing §13.4
   PersonaStudio.IntegrationTests/ Testcontainers (SQL Server, Azurite)
 workflows/                       ComfyUI workflow JSON (versioned)
 infra/                           Bicep
 docs/                            PRD, ADRs, architecture
 ```
 
-### 13.5 Monthly cost estimate (v1, **to be checked in Phase 0**)
+### 13.6 Monthly cost estimate (v1, **to be checked in Phase 0**)
 | Item | Estimate (USD) |
 |---|---|
 | Azure Container Apps (within free grant, worker scales to zero) | $0–5 |
@@ -424,10 +490,10 @@ docs/                            PRD, ADRs, architecture
 | Key Vault, Storage Queues | < $1 |
 | Container registry (GHCR free, or ACR Basic ~$5) | $0–5 |
 | App Insights (sampled, under free allowance) | $0 |
-| RunPod Serverless GPU (~800 generations) | $10–25 |
+| RunPod Serverless GPU (~120 generations, batched) | $2–5 |
 | LLM (chat + classification) | $3–15 |
 | LoRA training (occasional, on RunPod pods) | ~$1–3 per training run |
-| **Total** | **≈ $15–55 / month** |
+| **Total** | **≈ $7–35 / month** |
 
 Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set inside the engine.
 
@@ -443,6 +509,8 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **EvolutionProposal** — character, proposed change, poll results, decision, resulting appearance version.
 - **Recipe** — content type, template, framing, constraints, workflow version.
 - **ContentItem** — character, recipe, planned time, platform(s), state (`Planned → Generating → InReview → Approved → Scheduled → Published / Rejected`), caption, price.
+- **SensitiveTextRef** — S3 key, hash, rating, safe summary (used by any entity with NSFW text).
+- **Niche** — definition (§6.11), platform allowances, approval state; **CharacterNiche** — weight.
 - **GeneratedImage** — content item, **rating (SFW/NSFW)**, store (`AzureBlob`/`S3`) + object key, full generation parameters, QC results, approval decision.
 - **Platform / PlatformAccount** — per character, credentials reference (Key Vault).
 - **Fan** — per platform account; **FanCharacterRelation** — segment, protection state, caps and self-limit, spend totals.
@@ -481,9 +549,9 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 
 | Phase | Scope |
 |---|---|
-| **Phase 0 — Spikes (1–2 wks)** | Check Fanvue API access; RunPod ComfyUI serverless proof of concept with one LoRA; LLM provider choice and terms check; cost measurement; Azure content-policy check; Meta app setup. Write ADRs. |
-| **Phase 1 — Foundation** | Solution skeleton, Docker Compose, EF Core schema, Identity + 2-factor login, Bicep, GitHub Actions, mock providers, audit log. |
-| **Phase 2 — Characters & images (v1a)** | Character editor + wizard, appearance versions, phases, visibility rules, recipes, generation pipeline, safety layers 1–4, approval queue, library. |
+| **Phase 0 — Spikes (1–2 wks)** | Check Fanvue API access; RunPod ComfyUI serverless proof of concept with one LoRA; LLM provider choice and terms check; cost measurement; Azure and AWS content-policy check; model licence check; Meta app setup. Write ADRs. |
+| **Phase 1 — Foundation** | Solution skeleton, Docker Compose, EF Core schema, Identity + 2-factor login, Bicep, GitHub Actions, mock providers, audit log, **`Safety` core + `PolicyCleared<T>` + architecture tests from day one**, kill switch, `SensitiveText` storage. |
+| **Phase 2 — Characters & images (v1a)** | Character editor + wizard, appearance versions, phases, visibility rules, **niches**, recipes, generation pipeline, safety layers 1–4, approval queue, library. |
 | **Phase 3 — Publishing (v1b)** | Calendar + scheduler, captions, Instagram adapter, Fanvue adapter / export mode, C2PA. |
 | **Phase 4 — Messaging (v1c)** | Inbox, chat pipeline, memory, Wellbeing Policy Engine (caps, signals, nudges, dark-pattern checks), mass messages, revenue import + reports. |
 | **v2** | Custom requests, strict QC (identity drift, tattoo detection), evolution proposals with polls, on-demand DM images, video, collabs. |
@@ -493,12 +561,15 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 | Risk | Mitigation |
 |---|---|
 | Fanvue API not available for this account | Export mode is a full first-class path. |
-| **Cloud terms on hosting explicit content** | NSFW media on S3, never on Azure (§13.3). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms, including whether explicit *text* (prompts, DMs) in Azure SQL is a problem. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
+| **Cloud terms on hosting explicit content** | NSFW media and text on S3, never on Azure (§13.3). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
 | LLM provider terms prohibit adult chat | Pluggable provider; self-hosted open-weights model on RunPod as a backup. |
 | LoRA physique drift (bulk/cut) | Per-phase LoRAs; testing in Phase 2. |
 | Instagram account restrictions for AI personas | Clear AI labels, SFW only, conservative posting rate. |
 | Chargebacks / disputes | Clear PPV descriptions; audit log of what was delivered. |
 | Wellbeing rules reduce revenue | Accepted by design. |
+| Fewer images (3/week) feel thin to subscribers | Library reuse, captions/text posts, polls and timeline updates fill the feed; raise per character if needed. |
+| Someone copies the public code to run it predatorily | §13.4: policy enforced by types, no exploitation primitives, production adapters never published, restrictive licence. |
+| A minor contacts a character | §9.1a, enforced in the policy core. |
 
 ## 20. Open questions
 - **OQ-1**: Default monthly cap amount (currently a CA$75 placeholder). Revisit after watching real spending patterns.
@@ -506,6 +577,10 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - **OQ-3**: Global safeword wording.
 - **OQ-4**: Fanvue API scope (which capabilities are available).
 - **OQ-5**: How strict the soft face rule should be per character (frequency targets).
+- **OQ-6**: Should explicit DM bodies also live in S3? (Recommended: yes, all Fanvue DM text; Instagram DMs are SFW and stay in SQL.)
+- **OQ-7**: Licence for the public showcase: no licence (all rights reserved) vs. an ethical-use licence such as the Hippocratic License.
+- **OQ-8**: Does "3 images/week" count a PPV set of 8 as 1 item or 8 images?
+- **OQ-9**: Life check-in / graduation-suggestion interval (placeholder: every 3 months).
 
 ## 21. Decision log (from requirements Q&A)
 - Built to run for real; single operator; 3 characters, up to 20 later; new private repo.
@@ -514,10 +589,14 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 - Characters may propose changes; subscribers are polled; the operator decides.
 - Image generation via ComfyUI on RunPod Serverless behind an interface; LoRAs trained outside the engine and registered.
 - Realistic by default, stylised available per character. Video later. Human approval required.
-- 3 images/character/day to start.
+- 3 images/character/**week** to start; adjustable per character.
 - All content types; custom requests in v2; manual pricing; revenue + tax reports.
 - Mixed chat autonomy; per-fan memory; no cross-character memory; English only; only pre-approved images in DMs.
 - **Wellbeing first**: hard caps (fans can only lower them), distress protection, no dark patterns, growth nudges for every character, guilt-free win-back allowed.
 - Azure hosting + GPU rental kept on purpose for learning; Bicep + GitHub Actions; ASP.NET Identity + 2-factor login.
-- Hybrid storage: Azure Blob for SFW media, Amazon S3 for NSFW media; explicit image bytes never pass through Azure.
+- Hybrid storage: Azure Blob for SFW media, Amazon S3 for NSFW media **and NSFW text** (prompts, captions, templates); explicit content never stored on Azure; blocked prompts never stored in full.
 - Instagram SFW only; no browser automation.
+- **Long-term goal: get every fan off these platforms (graduation)**; never redirect fans to other paid channels.
+- **Ethics by construction**: abusive use should need a core rewrite; production adapters never published.
+- Niches/kinks are extensible data behind a code-level prohibited list; findom and money-as-kink dynamics prohibited.
+- Added: minor-contact protection, no storage of fan-sent media, kill switch, model-licence and copyright checks.
