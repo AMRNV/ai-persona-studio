@@ -327,8 +327,8 @@ A plain-language page linked from every character's bio (a static page hosted on
 | Raw DM text (S3) | 90 days, then summarised and deleted (summaries follow the row above) |
 | Graduated fans | At graduation the character **offers to delete their memory**. Default: keep for 12 months (to help if they return), then delete |
 | Minimal safety state (minor flag, self-limit, protection history, spend totals) | Kept while the account exists, even after deletion requests, as far as the law allows: it protects the fan |
-| Transactions | 7 years (tax records, CRA) |
-| Audit log | 7 years; sensitive text references expire with the underlying text |
+| Transactions | 6 years after the tax year they belong to (CRA record-keeping rule) |
+| Audit log | 6 years; sensitive text references expire with the underlying text |
 | "Delete my data" request | Done within 30 days; confirmation sent in character + plain text |
 
 ### 9.7 Crisis and urgent alerts (push)
