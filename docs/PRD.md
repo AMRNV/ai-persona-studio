@@ -371,7 +371,7 @@ flowchart LR
 | Background work | Separate Worker Service (`BackgroundService`) | Long GPU/LLM jobs don't block the UI; scales separately. |
 | Queue | Azure Storage Queues | Costs almost nothing; Service Bus is unnecessary at this scale. |
 | Database | Azure SQL Database (free serverless offer) + EF Core | Relational data fits; the free offer covers the expected load; built-in automatic backups (7-day point-in-time restore). |
-| Files | Azure Blob Storage for SFW + Amazon S3 for NSFW, behind `IMediaStore` | Keeps explicit content off Azure; see §13.5. |
+| Files | Azure Blob Storage for SFW + Amazon S3 for NSFW, behind `IMediaStore` | Keeps explicit content off Azure; see §13.3. |
 | Hosting | Azure Container Apps (consumption plan) | Monthly free grant; scale-to-zero for the worker; same Docker images run locally. |
 | Secrets | Azure Key Vault + Managed Identity | No secrets in config or the repo. |
 | Auth | ASP.NET Core Identity + TOTP 2-factor login; one admin account; optional IP allowlist | Works on Azure and locally without depending on Entra; the webhook endpoints are separate and verified by signature. |
@@ -493,7 +493,7 @@ Budget alerts via Azure Cost Management; a hard monthly GPU spending limit set i
 | Risk | Mitigation |
 |---|---|
 | Fanvue API not available for this account | Export mode is a full first-class path. |
-| **Cloud terms on hosting explicit content** | NSFW media on S3, never on Azure (§13.5). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms, including whether explicit *text* (prompts, DMs) in Azure SQL is a problem. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
+| **Cloud terms on hosting explicit content** | NSFW media on S3, never on Azure (§13.3). Phase 0 checks **both** Microsoft's and AWS's acceptable-use terms, including whether explicit *text* (prompts, DMs) in Azure SQL is a problem. `IMediaStore` keeps a third provider (e.g. Cloudflare R2, Backblaze B2) as a fallback. |
 | LLM provider terms prohibit adult chat | Pluggable provider; self-hosted open-weights model on RunPod as a backup. |
 | LoRA physique drift (bulk/cut) | Per-phase LoRAs; testing in Phase 2. |
 | Instagram account restrictions for AI personas | Clear AI labels, SFW only, conservative posting rate. |
