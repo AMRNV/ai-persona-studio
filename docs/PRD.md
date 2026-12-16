@@ -545,7 +545,7 @@ flowchart LR
 Azure stays the main platform (compute, SQL, queues, Key Vault, monitoring, SFW media); only explicit image files live on AWS.
 
 1. **Rating at plan time.** Every content item gets a target rating from its recipe and platform (Instagram is always SFW).
-2. **Upload by rating.** The worker gives the GPU job a short-lived **upload URL** for the right store: Blob SAS for SFW, S3 presigned PUT for NSFW. RunPod uploads the result directly.
+2. **Upload by rating.** The worker gives the GPU job a short-lived **upload URL** for the right store: Blob SAS for SFW, S3 presigned PUT for NSFW. The GPU job uploads the result directly.
 3. **Confirmed after generation.** The NSFW classifier runs **on the GPU worker** in the same job. If an image meant as SFW comes out NSFW, or the classifier is unsure, it goes to **S3 (fail-safe)** and is marked NSFW, which also blocks it from Instagram.
 4. **Viewing.** The Blazor UI only renders URLs; the browser fetches the bytes directly from the store using a short-lived signed URL. Azure only stores the metadata (object key, rating, hashes).
 5. **Publishing.** Adapters fetch from the right store; the Instagram adapter refuses anything not rated SFW.
