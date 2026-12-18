@@ -23,7 +23,7 @@ Created 2026-12-18: **`persona-studio-nsfw-c0fa5407`** in `ca-central-1`.
 | Block Public Access | All four on |
 | Default encryption | SSE-S3 (AES-256) with bucket key |
 | Object ownership | Bucket owner enforced (ACLs off) |
-| Versioning | **Not on yet.** PRD §13.3 asks for it; see below |
+| Versioning | On (PRD §13.3), old versions expire after 30 days |
 
 To recreate it:
 
@@ -34,7 +34,7 @@ aws s3api put-public-access-block --bucket $B --public-access-block-configuratio
 aws s3api put-bucket-encryption --bucket $B --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
 ```
 
-**Versioning.** Turn it on together with a lifecycle rule that expires old versions; otherwise files the engine deletes (rejected images after 30 days, replaced captions) stay in old versions for ever:
+**Versioning** is on, with a lifecycle rule that expires old versions; without it, files the engine deletes (rejected images after 30 days, replaced captions) would stay in old versions for ever:
 
 ```bash
 aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled
