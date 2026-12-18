@@ -1,0 +1,167 @@
+@page "/niches"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Niches
+@using PersonaStudio.Infrastructure.Generation
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+
+<PageTitle>Niches · Persona Studio</PageTitle>
+
+<h1>Niches</h1>
+<p class="text-muted">Every niche is checked by the safety gate on save. Only approved niches can be given to characters. Explicit vocabulary goes in the private NSFW store, never the database.</p>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1" style="white-space:pre-line">@message</div>
+}
+
+<table class="table table-sm align-middle">
+    <thead><tr><th>Name</th><th>Focus</th><th>Explicitness</th><th>Platforms</th><th>Review</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var n in niches)
+        {
+            <tr>
+                <td>@n.Name</td>
+                <td>@n.Focus</td>
+                <td>@n.MinExplicitness – @n.MaxExplicitness</td>
+                <td>@string.Join(", ", n.AllowedPlatforms)</td>
+                <td>
+                    <span class="badge @(n.IsUsable ? "text-bg-success" : n.ReviewState == NicheReviewState.Rejected ? "text-bg-danger" : "text-bg-secondary")">@n.ReviewState</span>
+                    @if (n.ReviewNotes is { Length: > 0 } notes)
+                    {
+                        <small class="d-block text-muted">@notes</small>
+                    }
+                </td>
+                <td><button class="btn btn-link btn-sm" @onclick="() => Edit(n)">edit</button></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2 class="h5">@(editingId is null ? "New niche" : "Edit niche")</h2>
+<div class="row g-2 ps-card">
+    <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" @bind="name" /></div>
+    <div class="col-md-6">
+        <label class="form-label">Focus</label>
+        <select class="form-select" @bind="focus">
+            @foreach (var f in Enum.GetValues<NicheFocus>())
+            {
+                <option value="@f">@f</option>
+            }
+        </select>
+    </div>
+    <div class="col-12"><label class="form-label">Description</label><input class="form-control" @bind="description" /></div>
+    <div class="col-md-6"><label class="form-label">Visual vocabulary (SFW, comma-separated)</label><input class="form-control" @bind="visual" /></div>
+    <div class="col-md-6"><label class="form-label">Negative vocabulary</label><input class="form-control" @bind="negative" /></div>
+    <div class="col-12"><label class="form-label">Chat tone notes</label><input class="form-control" @bind="tone" /></div>
+    <div class="col-6 col-md-3">
+        <label class="form-label">Min explicitness</label>
+        <select class="form-select" @bind="minExplicitness">
+            @foreach (var e in Enum.GetValues<Explicitness>())
+            {
+                <option value="@e">@e</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label">Max explicitness</label>
+        <select class="form-select" @bind="maxExplicitness">
+            @foreach (var e in Enum.GetValues<Explicitness>())
+            {
+                <option value="@e">@e</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-6">
+        <label class="form-label d-block">Platforms</label>
+        @foreach (var p in Enum.GetValues<Platform>())
+        {
+            <label class="form-check form-check-inline">
+                <input type="checkbox" class="form-check-input" checked="@platforms.Contains(p)" @onchange="e => Toggle(p, (bool)e.Value!)" /> @p
+            </label>
+        }
+    </div>
+    <div class="col-12">
+        <label class="form-label">Explicit vocabulary (stored in the NSFW store; leave empty to keep the current one)</label>
+        <textarea class="form-control" rows="2" @bind="sensitive"></textarea>
+    </div>
+    <div class="col-12 d-flex gap-2">
+        <button class="btn btn-primary" @onclick="SaveAsync">Save and review</button>
+        @if (editingId is not null)
+        {
+            <button class="btn btn-outline-secondary" @onclick="Reset">Cancel</button>
+        }
+    </div>
+</div>
+
+@code {
+    private List<Niche> niches = [];
+    private Guid? editingId;
+    private string name = string.Empty, description = string.Empty, visual = string.Empty, negative = string.Empty, tone = string.Empty, sensitive = string.Empty;
+    private NicheFocus focus;
+    private Explicitness minExplicitness = Explicitness.SfwOnly, maxExplicitness = Explicitness.SfwOnly;
+    private HashSet<Platform> platforms = [];
+    private string? message;
+    private bool messageIsError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        niches = await db.Niches.AsNoTracking().OrderBy(n => n.Name).ToListAsync();
+    }
+
+    private void Toggle(Platform p, bool on)
+    {
+        if (on)
+        {
+            platforms.Add(p);
+        }
+        else
+        {
+            platforms.Remove(p);
+        }
+    }
+
+    private void Edit(Niche n)
+    {
+        editingId = n.Id;
+        (name, description, focus, tone) = (n.Name, n.Description, n.Focus, n.ChatToneNotes);
+        visual = Ui.Join(n.VisualVocabulary);
+        negative = Ui.Join(n.NegativeVocabulary);
+        (minExplicitness, maxExplicitness) = (n.MinExplicitness, n.MaxExplicitness);
+        platforms = [.. n.AllowedPlatforms];
+        sensitive = string.Empty;
+        message = null;
+    }
+
+    private void Reset()
+    {
+        editingId = null;
+        name = description = visual = negative = tone = sensitive = string.Empty;
+        minExplicitness = maxExplicitness = Explicitness.SfwOnly;
+        platforms = [];
+    }
+
+    private async Task SaveAsync()
+    {
+        var input = new NicheInput(name, description, focus, Ui.Split(visual), Ui.Split(negative), tone, minExplicitness, maxExplicitness, [.. platforms], string.IsNullOrWhiteSpace(sensitive) ? null : sensitive);
+        var (result, error) = await Studio.RunAsync((s, by) => s.SaveNicheAsync(editingId, input, by, CancellationToken.None));
+        if (error is not null)
+        {
+            (message, messageIsError) = (error, true);
+            return;
+        }
+
+        var (niche, review) = result;
+        (message, messageIsError) = review.Approved
+            ? ($"{niche.Name} approved.", false)
+            : ($"{niche.Name} was not approved:\n{string.Join("\n", review.Reasons)}", true);
+        Reset();
+        await LoadAsync();
+    }
+}

@@ -9,3 +9,4 @@
 - [0007: Platform integrations — Fanvue (OAuth API + export mode), Instagram Graph API](0007-platform-integrations.md)
 - [0008: Ethics by construction — policy enforced by types](0008-ethics-by-construction.md)
 - [0009: Authentication — ASP.NET Core Identity with mandatory TOTP 2-factor login](0009-authentication.md)
+- [0010: Generation pipeline and the four image safety layers](0010-generation-pipeline-and-safety-layers.md)

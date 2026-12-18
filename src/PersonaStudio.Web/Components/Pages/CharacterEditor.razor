@@ -1,0 +1,670 @@
+@page "/characters/{Id:guid}"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Library
+@using PersonaStudio.Domain.Models
+@using PersonaStudio.Domain.Niches
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+@inject TimeProvider Time
+
+<PageTitle>@(character?.DisplayName ?? "Character") · Persona Studio</PageTitle>
+
+@if (character is null)
+{
+    <p>Loading…</p>
+    return;
+}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h1 class="mb-0 me-auto">@character.DisplayName <small class="text-muted fs-6">@character.Status</small></h1>
+    @if (character.Status == CharacterStatus.Draft)
+    {
+        <button class="btn btn-success" @onclick="ActivateAsync">Activate</button>
+    }
+</div>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+@if (similar.FirstOrDefault() is { TooSimilar: true } top)
+{
+    <div class="alert alert-warning py-1">@top.Overlap.ToString("P0") overlap with @top.OtherName (@Ui.Join(top.SharedTraits)). Change the age band, focus or persona?</div>
+}
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in Tabs)
+    {
+        <li class="nav-item"><button class="nav-link @(tab == t ? "active" : string.Empty)" @onclick="() => tab = t">@t</button></li>
+    }
+</ul>
+
+@switch (tab)
+{
+    case "Profile":
+        <div class="ps-card row g-2">
+            <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" @bind="fName" /></div>
+            <div class="col-3 col-md-2"><label class="form-label">Canon age</label><input class="form-control" type="number" min="21" @bind="fAge" /></div>
+            <div class="col-9 col-md-4"><label class="form-label">Time zone</label><input class="form-control" @bind="fZone" /></div>
+            <div class="col-md-6">
+                <label class="form-label">Persona mode</label>
+                <select class="form-select" @bind="fPersona">
+                    @foreach (var m in Enum.GetValues<PersonaMode>())
+                    {
+                        <option value="@m">@m</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6"><label class="form-label">Occupation</label><input class="form-control" @bind="fOccupation" /></div>
+            <div class="col-12"><label class="form-label">Short bio</label><input class="form-control" @bind="fBio" /></div>
+            <div class="col-12"><label class="form-label">Backstory</label><textarea class="form-control" rows="3" @bind="fBackstory"></textarea></div>
+            <div class="col-md-6"><label class="form-label">Home city</label><input class="form-control" @bind="fCity" /></div>
+            <div class="col-md-6"><label class="form-label">Interests</label><input class="form-control" @bind="fInterests" /></div>
+            <div class="col-12"><label class="form-label">Persona limits</label><input class="form-control" @bind="fLimits" /></div>
+            <div class="col-12"><label class="form-label">Example lines (one per line)</label><textarea class="form-control" rows="2" @bind="fLines"></textarea></div>
+            <div class="col-md-4"><label class="form-label">Words used</label><input class="form-control" @bind="fUsed" /></div>
+            <div class="col-md-4"><label class="form-label">Words never used</label><input class="form-control" @bind="fNever" /></div>
+            <div class="col-md-4"><label class="form-label">Typing quirks</label><input class="form-control" @bind="fQuirks" /></div>
+            <div class="col-12"><label class="form-label">Personality (trait: 0–10, one per line)</label><textarea class="form-control" rows="3" @bind="fPersonality"></textarea></div>
+            <div class="col-12"><button class="btn btn-primary" @onclick="SaveProfileAsync">Save profile</button></div>
+        </div>
+
+        <h2 class="h5 mt-4">Archetype dimensions</h2>
+        <div class="row g-2 ps-card">
+            @foreach (var d in dimensions)
+            {
+                <div class="col-6 col-md-4">
+                    <label class="form-label">@d.Name</label>
+                    <select class="form-select" value="@character.Dimensions.GetValueOrDefault(d.Name)" @onchange="e => SetDimensionAsync(d, e.Value?.ToString())">
+                        <option value="">—</option>
+                        @foreach (var dv in d.Values)
+                        {
+                            <option value="@dv">@dv</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        <h2 class="h5 mt-4">Niches</h2>
+        <ul>
+            @foreach (var link in character.Niches)
+            {
+                var niche = niches.FirstOrDefault(n => n.Id == link.NicheId);
+                <li>@(niche?.Name ?? "?") · weight @link.Weight <button class="btn btn-link btn-sm" @onclick="() => RemoveNicheAsync(link.NicheId)">remove</button></li>
+            }
+        </ul>
+        <div class="d-flex gap-2 ps-card">
+            <select class="form-select" @bind="nNiche">
+                <option value="">Add an approved niche…</option>
+                @foreach (var n in niches.Where(n => n.IsUsable && character.Niches.All(l => l.NicheId != n.Id)))
+                {
+                    <option value="@n.Id">@n.Name</option>
+                }
+            </select>
+            <input class="form-control" style="max-width:6rem" type="number" min="1" max="10" @bind="nWeight" />
+            <button class="btn btn-outline-primary" @onclick="AddNicheAsync">Add</button>
+        </div>
+        break;
+
+    case "Appearance":
+        <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+            <div>
+                <label class="form-label">Version</label>
+                <select class="form-select" @bind="versionId">
+                    @foreach (var av in character.AppearanceVersions.OrderBy(x => x.EffectiveFrom))
+                    {
+                        <option value="@av.Id">from @av.EffectiveFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</option>
+                    }
+                </select>
+            </div>
+            <div><label class="form-label">New version from</label><input class="form-control" type="date" @bind="newVersionDate" /></div>
+            <button class="btn btn-outline-primary" @onclick="AddVersionAsync">Add version (copies the selected one)</button>
+        </div>
+
+        @if (Version is { } v)
+        {
+            <div class="ps-card row g-2">
+                <div class="col-12"><label class="form-label">Description</label><textarea class="form-control" rows="2" @bind="aDescription"></textarea></div>
+                <div class="col-12"><label class="form-label">Fixed traits</label><input class="form-control" @bind="aFixed" /></div>
+                <div class="col-12"><label class="form-label">Mutable traits (trait: value, value — one per line)</label><textarea class="form-control" rows="3" @bind="aMutable"></textarea></div>
+                <div class="col-md-6">
+                    <label class="form-label">Base model</label>
+                    <select class="form-select" @bind="aBaseModel">
+                        <option value="">—</option>
+                        @foreach (var m in models.Where(m => m.Kind == ModelKind.BaseModel))
+                        {
+                            <option value="@m.Key">@m.Key @(m.CommercialUseAllowed ? string.Empty : "(non-commercial!)")</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6"><label class="form-label">LoRA keys (registered)</label><input class="form-control" list="loras" @bind="aLoras" /></div>
+                <datalist id="loras">
+                    @foreach (var m in models.Where(m => m.Kind == ModelKind.Lora))
+                    {
+                        <option value="@m.Key"></option>
+                    }
+                </datalist>
+                <div class="col-12"><button class="btn btn-primary" @onclick="SaveVersionAsync">Save version</button></div>
+            </div>
+
+            <h2 class="h5 mt-4">Body marks</h2>
+            <table class="table table-sm">
+                <thead><tr><th>Type</th><th>Prompt fragment</th><th>Reference</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var m in v.BodyMarks)
+                    {
+                        <tr>
+                            <td>@m.Type</td>
+                            <td>@m.ToPromptFragment()</td>
+                            <td>
+                                <select class="form-select form-select-sm" value="@m.ReferenceImageId" @onchange="e => AttachReferenceAsync(m.Id, e.Value?.ToString())">
+                                    <option value="">—</option>
+                                    @foreach (var r in references)
+                                    {
+                                        <option value="@r.Id">@r.Label</option>
+                                    }
+                                </select>
+                            </td>
+                            <td><button class="btn btn-link btn-sm" @onclick="() => RemoveMarkAsync(m.Id)">remove</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="row g-2 ps-card">
+                <div class="col-6 col-md-3">
+                    <select class="form-select" @bind="bType">
+                        @foreach (var t in Enum.GetValues<BodyMarkType>())
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <select class="form-select" @bind="bSide">
+                        @foreach (var s in Enum.GetValues<BodySide>())
+                        {
+                            <option value="@s">@s</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6"><input class="form-control" placeholder="Location, e.g. inner forearm" @bind="bLocation" /></div>
+                <div class="col-md-9"><input class="form-control" placeholder="Description, e.g. fine-line mountain tattoo" @bind="bDescription" /></div>
+                <div class="col-md-3"><button class="btn btn-outline-primary w-100" @onclick="AddMarkAsync">Add mark</button></div>
+            </div>
+        }
+        else
+        {
+            <p>No appearance version yet. Add one above.</p>
+        }
+        break;
+
+    case "Phases":
+        @foreach (var t in character.TraitTracks)
+        {
+            <div class="border rounded p-2 mb-3 ps-card">
+                <div class="d-flex align-items-center gap-2">
+                    <strong class="me-auto">@t.TraitName (@t.Unit) · today @t.ValueOn(Today).ToString("0.##", CultureInfo.InvariantCulture) → "@t.DescribeOn(Today)"</strong>
+                    <label class="form-check-label"><input type="checkbox" class="form-check-input" checked="@t.Repeats" @onchange="e => SetRepeatsAsync(t.Id, (bool)e.Value!)" /> repeats</label>
+                    <button class="btn btn-link btn-sm" @onclick="() => RemoveTrackAsync(t.Id)">remove</button>
+                </div>
+                <ol class="mb-1">
+                    @foreach (var p in t.Phases.OrderBy(p => p.Order))
+                    {
+                        <li>@p.Name: @p.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), @p.DurationDays days, @p.StartValue → @p.EndValue</li>
+                    }
+                </ol>
+                <div class="row g-1">
+                    <div class="col-6 col-md-3"><input class="form-control form-control-sm" placeholder="Phase name" @bind="pName" /></div>
+                    <div class="col-6 col-md-3"><input class="form-control form-control-sm" type="date" title="Start (first phase only)" @bind="pStart" /></div>
+                    <div class="col-4 col-md-2"><input class="form-control form-control-sm" type="number" placeholder="days" @bind="pDays" /></div>
+                    <div class="col-4 col-md-2"><input class="form-control form-control-sm" type="number" step="0.1" placeholder="from" @bind="pFrom" /></div>
+                    <div class="col-4 col-md-2"><input class="form-control form-control-sm" type="number" step="0.1" placeholder="to" @bind="pTo" /></div>
+                    <div class="col-12"><button class="btn btn-outline-primary btn-sm" @onclick="() => AddPhaseAsync(t.Id)">Add phase</button></div>
+                </div>
+                <label class="form-label mt-2 small">Prompt bands (up to value: words — one per line)</label>
+                <textarea class="form-control form-control-sm" rows="2" value="@string.Join("\n", t.PromptBands.Select(b => $"{b.UpTo.ToString(CultureInfo.InvariantCulture)}: {b.Term}"))" @onchange="e => SetBandsAsync(t.Id, e.Value?.ToString())"></textarea>
+            </div>
+        }
+        <div class="row g-2 ps-card">
+            <div class="col-5"><input class="form-control" placeholder="Trait, e.g. body fat" @bind="tName" /></div>
+            <div class="col-3"><input class="form-control" placeholder="Unit, e.g. %" @bind="tUnit" /></div>
+            <div class="col-2"><input class="form-control" type="number" step="0.1" placeholder="base" @bind="tBase" /></div>
+            <div class="col-2"><button class="btn btn-outline-primary w-100" @onclick="AddTrackAsync">Add</button></div>
+        </div>
+        break;
+
+    case "Visibility":
+        <table class="table table-sm">
+            <thead><tr><th>Subject</th><th>Rule</th><th>Target</th><th>When hidden</th><th>When shown</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var r in character.VisibilityRules)
+                {
+                    <tr>
+                        <td>@r.Subject</td>
+                        <td>@r.Strictness</td>
+                        <td>@r.TargetFrequency.ToString("P0", CultureInfo.InvariantCulture)</td>
+                        <td>@r.HiddenDirective <small class="text-muted">(neg: @Ui.Join(r.HiddenNegativeTerms))</small></td>
+                        <td>@Ui.Join(r.AllowedFramings)</td>
+                        <td><button class="btn btn-link btn-sm" @onclick="() => RemoveRuleAsync(r.Id)">remove</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="row g-2 ps-card">
+            <div class="col-md-4"><input class="form-control" placeholder="Subject, e.g. face" @bind="vSubject" /></div>
+            <div class="col-6 col-md-4">
+                <select class="form-select" @bind="vStrict">
+                    <option value="@RuleStrictness.Hard">Hard (never)</option>
+                    <option value="@RuleStrictness.Soft">Soft (sometimes)</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4"><input class="form-control" type="number" step="0.01" min="0" max="1" placeholder="target, e.g. 0.05" disabled="@(vStrict == RuleStrictness.Hard)" @bind="vFreq" /></div>
+            <div class="col-12"><input class="form-control" placeholder="Directive when hidden, e.g. face out of frame, cropped at the lips" @bind="vDirective" /></div>
+            <div class="col-md-6"><input class="form-control" placeholder="Negative terms when hidden, e.g. face, eyes" @bind="vNegatives" /></div>
+            <div class="col-md-6"><input class="form-control" placeholder="Allowed framings when shown, e.g. partly hidden by hair" @bind="vFramings" /></div>
+            <div class="col-12"><button class="btn btn-outline-primary" @onclick="AddRuleAsync">Add rule</button></div>
+        </div>
+        break;
+
+    case "Wardrobe & places":
+        <div class="row">
+            <div class="col-lg-6">
+                <h2 class="h5">Wardrobe</h2>
+                <ul>
+                    @foreach (var w in wardrobe)
+                    {
+                        <li><strong>@w.Name</strong> (@w.Explicitness; @Ui.Join(w.Tags)): @w.Description</li>
+                    }
+                </ul>
+                <div class="row g-2">
+                    <div class="col-6"><input class="form-control" placeholder="Name" @bind="wName" /></div>
+                    <div class="col-6">
+                        <select class="form-select" @bind="wExplicitness">
+                            @foreach (var e in Enum.GetValues<Explicitness>())
+                            {
+                                <option value="@e">@e</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12"><input class="form-control" placeholder="Description (prompt words)" @bind="wDescription" /></div>
+                    <div class="col-8"><input class="form-control" placeholder="Tags: gym, casual…" @bind="wTags" /></div>
+                    <div class="col-4"><button class="btn btn-outline-primary w-100" @onclick="AddOutfitAsync">Add</button></div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <h2 class="h5">Locations</h2>
+                <ul>
+                    @foreach (var l in locations)
+                    {
+                        <li><strong>@l.Name</strong> (@Ui.Join(l.Tags)): @l.Description</li>
+                    }
+                </ul>
+                <div class="row g-2">
+                    <div class="col-12"><input class="form-control" placeholder="Name" @bind="lName" /></div>
+                    <div class="col-12"><input class="form-control" placeholder="Description, e.g. her bedroom: grey bedding, fairy lights" @bind="lDescription" /></div>
+                    <div class="col-8"><input class="form-control" placeholder="Tags: home, gym…" @bind="lTags" /></div>
+                    <div class="col-4"><button class="btn btn-outline-primary w-100" @onclick="AddLocationAsync">Add</button></div>
+                </div>
+            </div>
+        </div>
+        break;
+
+    case "References":
+        <p class="text-muted">Only engine-generated images (approved in the queue) or operator-attested synthetic images can be references (safety layer 4). Approved reference-sheet images become the LoRA training set; LoRAs are trained outside the engine and registered under Models.</p>
+        <button class="btn btn-primary mb-3" @onclick="ReferenceSheetAsync">Generate reference sheet</button>
+        <div class="ps-grid">
+            @foreach (var r in references)
+            {
+                <div>
+                    <ImageTile Url="@referenceUrls.GetValueOrDefault(r.Id)" Alt="@r.Label" Rating="@r.Rating" />
+                    <small>@r.Label · @r.Source</small>
+                </div>
+            }
+        </div>
+        break;
+}
+
+@code {
+    private static readonly string[] Tabs = ["Profile", "Appearance", "Phases", "Visibility", "Wardrobe & places", "References"];
+
+    [Parameter] public Guid Id { get; set; }
+
+    private Character? character;
+    private List<ArchetypeDimension> dimensions = [];
+    private List<Niche> niches = [];
+    private List<ModelAsset> models = [];
+    private List<WardrobeItem> wardrobe = [];
+    private List<Location> locations = [];
+    private List<ReferenceImage> references = [];
+    private Dictionary<Guid, Uri> referenceUrls = [];
+    private IReadOnlyList<SimilarityResult> similar = [];
+    private string tab = "Profile";
+    private string? message;
+    private bool messageIsError;
+
+    private string fName = string.Empty, fZone = string.Empty, fOccupation = string.Empty, fBio = string.Empty, fBackstory = string.Empty, fCity = string.Empty;
+    private string fInterests = string.Empty, fLimits = string.Empty, fLines = string.Empty, fUsed = string.Empty, fNever = string.Empty, fQuirks = string.Empty, fPersonality = string.Empty;
+    private int fAge;
+    private PersonaMode fPersona;
+    private string nNiche = string.Empty;
+    private int nWeight = 5;
+
+    private Guid versionId;
+    private DateOnly newVersionDate;
+    private string aDescription = string.Empty, aFixed = string.Empty, aMutable = string.Empty, aBaseModel = string.Empty, aLoras = string.Empty;
+    private BodyMarkType bType = BodyMarkType.Tattoo;
+    private BodySide bSide = BodySide.Right;
+    private string bLocation = string.Empty, bDescription = string.Empty;
+
+    private string tName = string.Empty, tUnit = string.Empty;
+    private decimal tBase;
+    private string pName = string.Empty;
+    private DateOnly? pStart;
+    private int pDays = 28;
+    private decimal pFrom, pTo;
+
+    private string vSubject = string.Empty, vDirective = string.Empty, vNegatives = string.Empty, vFramings = string.Empty;
+    private RuleStrictness vStrict = RuleStrictness.Hard;
+    private double vFreq;
+
+    private string wName = string.Empty, wDescription = string.Empty, wTags = string.Empty;
+    private Explicitness wExplicitness = Explicitness.SfwOnly;
+    private string lName = string.Empty, lDescription = string.Empty, lTags = string.Empty;
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetUtcNow().UtcDateTime);
+
+    private AppearanceVersion? Version => character?.AppearanceVersions.FirstOrDefault(v => v.Id == versionId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        newVersionDate = Today;
+        await LoadAsync();
+        FillForms();
+    }
+
+    private static IQueryable<Character> WithDetails(PersonaStudioDbContext db) =>
+        db.Characters
+            .Include(c => c.AppearanceVersions).ThenInclude(v => v.BodyMarks)
+            .Include(c => c.TraitTracks).ThenInclude(t => t.Phases)
+            .Include(c => c.VisibilityRules)
+            .Include(c => c.Niches)
+            .AsSplitQuery();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        character = await WithDetails(db).AsNoTracking().FirstOrDefaultAsync(c => c.Id == Id);
+        if (character is null)
+        {
+            return;
+        }
+
+        dimensions = await db.ArchetypeDimensions.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+        niches = await db.Niches.AsNoTracking().OrderBy(n => n.Name).ToListAsync();
+        models = await db.ModelAssets.AsNoTracking().OrderBy(m => m.Key).ToListAsync();
+        wardrobe = await db.WardrobeItems.AsNoTracking().Where(w => w.CharacterId == Id).OrderBy(w => w.Name).ToListAsync();
+        locations = await db.Locations.AsNoTracking().Where(l => l.CharacterId == Id).OrderBy(l => l.Name).ToListAsync();
+        references = await db.ReferenceImages.AsNoTracking().Where(r => r.CharacterId == Id).OrderBy(r => r.AddedAt).ToListAsync();
+        var others = await db.Characters.AsNoTracking().Include(c => c.Niches).Where(c => c.Id != Id).ToListAsync();
+        similar = CharacterSimilarity.CompareWithAll(character, others);
+
+        referenceUrls = [];
+        foreach (var r in references)
+        {
+            var (url, _) = await Studio.RunAsync((s, _) => s.ReadUrlAsync(r, CancellationToken.None));
+            if (url is not null)
+            {
+                referenceUrls[r.Id] = url;
+            }
+        }
+
+        if (Version is null)
+        {
+            versionId = character.AppearanceOn(Today)?.Id ?? character.AppearanceVersions.OrderBy(v => v.EffectiveFrom).LastOrDefault()?.Id ?? Guid.Empty;
+        }
+
+        FillVersionForm();
+    }
+
+    private void FillForms()
+    {
+        var c = character!;
+        (fName, fAge, fZone, fPersona) = (c.DisplayName, c.CanonAge, c.TimeZoneId, c.PersonaMode);
+        (fOccupation, fBio, fBackstory, fCity) = (c.Occupation, c.ShortBio, c.Backstory, c.HomeCity);
+        fInterests = Ui.Join(c.Interests);
+        fLimits = Ui.Join(c.PersonaLimits);
+        fLines = Ui.JoinLines(c.Voice.ExampleLines);
+        fUsed = Ui.Join(c.Voice.WordsUsed);
+        fNever = Ui.Join(c.Voice.WordsNever);
+        fQuirks = Ui.Join(c.Voice.TypingQuirks);
+        fPersonality = string.Join("\n", c.Personality.Select(kv => $"{kv.Key}: {kv.Value}"));
+    }
+
+    private void FillVersionForm()
+    {
+        if (Version is not { } v)
+        {
+            return;
+        }
+
+        aDescription = v.Description;
+        aFixed = Ui.Join(v.FixedTraits);
+        aMutable = string.Join("\n", v.MutableTraitRules.Select(kv => $"{kv.Key}: {Ui.Join(kv.Value)}"));
+        aBaseModel = v.BaseModelKey ?? string.Empty;
+        aLoras = Ui.Join(v.LoraIds);
+    }
+
+    /// <summary>Loads the character tracked, applies a change, saves, reloads.</summary>
+    private async Task MutateAsync(Action<Character, PersonaStudioDbContext> change, string done)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var tracked = await WithDetails(db).FirstAsync(c => c.Id == Id);
+            change(tracked, db);
+            await db.SaveChangesAsync();
+            (message, messageIsError) = (done, false);
+            await LoadAsync();
+        }
+        catch (DomainRuleException ex)
+        {
+            (message, messageIsError) = (ex.Message, true);
+        }
+    }
+
+    private Task ActivateAsync() => MutateAsync((c, _) => c.Activate(), "Activated.");
+
+    private Task SaveProfileAsync() => MutateAsync((c, _) =>
+    {
+        c.UpdateIdentity(fName, fAge, fZone, fPersona);
+        c.UpdateProfile(fBio, fBackstory, fOccupation, fCity, Ui.Split(fInterests), Ui.Split(fLimits));
+        c.UpdateVoice(new VoiceProfile { ExampleLines = Ui.Lines(fLines), WordsUsed = Ui.Split(fUsed), WordsNever = Ui.Split(fNever), TypingQuirks = Ui.Split(fQuirks) });
+        foreach (var line in Ui.Lines(fPersonality))
+        {
+            var parts = line.Split(':', 2, StringSplitOptions.TrimEntries);
+            if (parts.Length == 2 && int.TryParse(parts[1], CultureInfo.InvariantCulture, out var value))
+            {
+                c.SetPersonalityTrait(parts[0], value);
+            }
+        }
+    }, "Profile saved.");
+
+    private Task SetDimensionAsync(ArchetypeDimension d, string? value) => MutateAsync((c, _) =>
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            c.ClearDimension(d.Name);
+        }
+        else
+        {
+            c.SetDimension(d, value);
+        }
+    }, $"{d.Name} saved.");
+
+    private async Task AddNicheAsync()
+    {
+        if (!Guid.TryParse(nNiche, out var nicheId))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var niche = await db.Niches.AsNoTracking().FirstAsync(n => n.Id == nicheId);
+        await MutateAsync((c, _) => c.AddNiche(niche, nWeight), $"Added {niche.Name}.");
+    }
+
+    private Task RemoveNicheAsync(Guid nicheId) => MutateAsync((c, db) =>
+    {
+        var link = c.Niches.First(n => n.NicheId == nicheId);
+        c.RemoveNiche(nicheId);
+        db.Remove(link);
+    }, "Niche removed.");
+
+    private async Task AddVersionAsync()
+    {
+        var source = Version;
+        await MutateAsync((c, _) =>
+        {
+            var v = c.AddAppearanceVersion(newVersionDate, source?.Description ?? string.Empty);
+            if (source is not null)
+            {
+                v.SetFixedTraits(source.FixedTraits);
+                foreach (var (trait, values) in source.MutableTraitRules)
+                {
+                    v.AllowMutableValues(trait, [.. values]);
+                }
+
+                v.SetModels(source.BaseModelKey, source.LoraIds);
+                foreach (var m in source.BodyMarks)
+                {
+                    v.AddBodyMark(m.Type, m.Location, m.Side, m.Description);
+                }
+            }
+
+            versionId = v.Id;
+        }, "Version added.");
+    }
+
+    private Task SaveVersionAsync() => MutateAsync((c, _) =>
+    {
+        var v = c.AppearanceVersions.First(x => x.Id == versionId);
+        v.SetDescription(aDescription);
+        v.SetFixedTraits(Ui.Split(aFixed));
+        foreach (var trait in v.MutableTraitRules.Keys.ToList())
+        {
+            v.AllowMutableValues(trait);
+        }
+
+        foreach (var line in Ui.Lines(aMutable))
+        {
+            var parts = line.Split(':', 2, StringSplitOptions.TrimEntries);
+            if (parts.Length == 2)
+            {
+                v.AllowMutableValues(parts[0], [.. Ui.Split(parts[1])]);
+            }
+        }
+
+        v.SetModels(aBaseModel, Ui.Split(aLoras));
+    }, "Version saved.");
+
+    private Task AddMarkAsync() => MutateAsync((c, _) =>
+    {
+        if (string.IsNullOrWhiteSpace(bLocation) || string.IsNullOrWhiteSpace(bDescription))
+        {
+            throw new DomainRuleException("A body mark needs a location and a description.");
+        }
+
+        c.AppearanceVersions.First(x => x.Id == versionId).AddBodyMark(bType, bLocation, bSide, bDescription);
+    }, "Body mark added.");
+
+    private Task RemoveMarkAsync(Guid markId) => MutateAsync((c, db) =>
+    {
+        var v = c.AppearanceVersions.First(x => x.Id == versionId);
+        db.Remove(v.BodyMarks.First(m => m.Id == markId));
+        v.RemoveBodyMark(markId);
+    }, "Body mark removed.");
+
+    private async Task AttachReferenceAsync(Guid markId, string? referenceId)
+    {
+        if (!Guid.TryParse(referenceId, out var refId))
+        {
+            return;
+        }
+
+        var reference = references.First(r => r.Id == refId);
+        await MutateAsync((c, _) => c.AppearanceVersions.First(x => x.Id == versionId).BodyMarks.First(m => m.Id == markId).AttachReference(reference, c.Id), "Reference attached.");
+    }
+
+    private Task AddTrackAsync() => MutateAsync((c, _) =>
+    {
+        if (string.IsNullOrWhiteSpace(tName))
+        {
+            throw new DomainRuleException("A trait needs a name.");
+        }
+
+        c.AddTraitTrack(tName.Trim(), tUnit.Trim(), tBase);
+    }, "Trait added.");
+
+    private Task RemoveTrackAsync(Guid trackId) => MutateAsync((c, db) =>
+    {
+        var track = c.TraitTracks.First(t => t.Id == trackId);
+        db.RemoveRange(track.Phases);
+        db.Remove(track);
+        c.RemoveTraitTrack(trackId);
+    }, "Trait removed.");
+
+    private Task SetRepeatsAsync(Guid trackId, bool repeats) =>
+        MutateAsync((c, _) => c.TraitTracks.First(t => t.Id == trackId).SetRepeating(repeats), "Saved.");
+
+    private Task AddPhaseAsync(Guid trackId) => MutateAsync((c, _) =>
+    {
+        var track = c.TraitTracks.First(t => t.Id == trackId);
+        track.AddPhase(string.IsNullOrWhiteSpace(pName) ? "Phase" : pName.Trim(), track.Phases.Count == 0 ? pStart ?? Today : null, pDays, pFrom, pTo);
+    }, "Phase added.");
+
+    private Task SetBandsAsync(Guid trackId, string? text) => MutateAsync((c, _) =>
+    {
+        var bands = new List<TraitBand>();
+        foreach (var line in Ui.Lines(text))
+        {
+            var parts = line.Split(':', 2, StringSplitOptions.TrimEntries);
+            if (parts.Length == 2 && decimal.TryParse(parts[0], NumberStyles.Number, CultureInfo.InvariantCulture, out var upTo))
+            {
+                bands.Add(new TraitBand(upTo, parts[1]));
+            }
+        }
+
+        c.TraitTracks.First(t => t.Id == trackId).SetPromptBands(bands);
+    }, "Prompt bands saved.");
+
+    private Task AddRuleAsync() => MutateAsync((c, _) =>
+    {
+        var rule = c.AddVisibilityRule(vSubject.Trim(), vStrict, vStrict == RuleStrictness.Hard ? 0 : vFreq);
+        rule.ConfigurePrompting(vDirective, Ui.Split(vNegatives), Ui.Split(vFramings));
+    }, "Rule added.");
+
+    private Task RemoveRuleAsync(Guid ruleId) => MutateAsync((c, db) =>
+    {
+        db.Remove(c.VisibilityRules.First(r => r.Id == ruleId));
+        c.RemoveVisibilityRule(ruleId);
+    }, "Rule removed.");
+
+    private Task AddOutfitAsync() => MutateAsync((c, db) =>
+        db.WardrobeItems.Add(WardrobeItem.Create(c.Id, wName, wDescription, Ui.Split(wTags), wExplicitness)), "Outfit added.");
+
+    private Task AddLocationAsync() => MutateAsync((c, db) =>
+        db.Locations.Add(Location.Create(c.Id, lName, lDescription, Ui.Split(lTags))), "Location added.");
+
+    private async Task ReferenceSheetAsync()
+    {
+        var (_, error) = await Studio.RunAsync((s, by) => s.PlanReferenceSheetAsync(Id, by, CancellationToken.None));
+        (message, messageIsError) = error is null ? ("Reference sheet requested. It appears in the approval queue when ready.", false) : (error, true);
+    }
+}

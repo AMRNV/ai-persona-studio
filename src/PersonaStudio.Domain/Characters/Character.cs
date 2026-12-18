@@ -1,4 +1,5 @@
 using PersonaStudio.Domain.Common;
+using PersonaStudio.Domain.Niches;
 
 namespace PersonaStudio.Domain.Characters;
 
@@ -31,6 +32,7 @@ public sealed class Character : Entity
     private readonly List<AppearanceVersion> _appearanceVersions = [];
     private readonly List<TraitTrack> _traitTracks = [];
     private readonly List<VisibilityRule> _visibilityRules = [];
+    private readonly List<CharacterNiche> _niches = [];
 
     private Character()
     {
@@ -52,6 +54,28 @@ public sealed class Character : Entity
 
     /// <summary>Personality sliders 0–10, e.g. warmth, dominance, sarcasm (PRD §6.2).</summary>
     public Dictionary<string, int> Personality { get; private set; } = [];
+
+    public string ShortBio { get; private set; } = string.Empty;
+
+    public string Backstory { get; private set; } = string.Empty;
+
+    public string Occupation { get; private set; } = string.Empty;
+
+    /// <summary>Fictional or vague (PRD §6.1).</summary>
+    public string HomeCity { get; private set; } = string.Empty;
+
+    /// <summary>Speech style: example lines, words she uses and never uses, typing quirks (PRD §6.2).</summary>
+    public VoiceProfile Voice { get; private set; } = new();
+
+    public List<string> Interests { get; private set; } = [];
+
+    /// <summary>Topics she never touches, beyond the global safety rules.</summary>
+    public List<string> PersonaLimits { get; private set; } = [];
+
+    /// <summary>Archetype dimension name → value, e.g. "Age band" → "30s" (PRD §6.11).</summary>
+    public Dictionary<string, string> Dimensions { get; private set; } = [];
+
+    public IReadOnlyList<CharacterNiche> Niches => _niches;
 
     public IReadOnlyList<AppearanceVersion> AppearanceVersions => _appearanceVersions;
 
@@ -79,6 +103,73 @@ public sealed class Character : Entity
             PersonaMode = personaMode,
         };
     }
+
+    public void UpdateIdentity(string displayName, int canonAge, string timeZoneId, PersonaMode personaMode)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+        {
+            throw new DomainRuleException("A character needs a display name.");
+        }
+
+        if (canonAge < MinimumCanonAge)
+        {
+            throw new DomainRuleException($"Canon age must be at least {MinimumCanonAge}.");
+        }
+
+        DisplayName = displayName.Trim();
+        CanonAge = canonAge;
+        TimeZoneId = timeZoneId.Trim();
+        PersonaMode = personaMode;
+    }
+
+    public void UpdateProfile(string shortBio, string backstory, string occupation, string homeCity, IEnumerable<string> interests, IEnumerable<string> personaLimits)
+    {
+        ShortBio = shortBio.Trim();
+        Backstory = backstory.Trim();
+        Occupation = occupation.Trim();
+        HomeCity = homeCity.Trim();
+        Interests = Niche.Clean(interests);
+        PersonaLimits = Niche.Clean(personaLimits);
+    }
+
+    public void UpdateVoice(VoiceProfile voice) => Voice = voice.Cleaned();
+
+    /// <summary>Sets an archetype dimension; the value must be one the dimension defines.</summary>
+    public void SetDimension(ArchetypeDimension dimension, string value)
+    {
+        if (!dimension.Allows(value))
+        {
+            throw new DomainRuleException($"\"{value}\" isn't a value of {dimension.Name}.");
+        }
+
+        Dimensions[dimension.Name] = dimension.Values.First(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void ClearDimension(string dimensionName) => Dimensions.Remove(dimensionName);
+
+    /// <summary>Adds a niche. Only niches that passed the safety gate can be used (PRD §6.11).</summary>
+    public CharacterNiche AddNiche(Niche niche, int weight)
+    {
+        if (!niche.IsUsable)
+        {
+            throw new DomainRuleException($"Niche \"{niche.Name}\" hasn't passed the safety review.");
+        }
+
+        if (_niches.Any(n => n.NicheId == niche.Id))
+        {
+            throw new DomainRuleException("The character already has that niche.");
+        }
+
+        var link = new CharacterNiche(Id, niche.Id, weight);
+        _niches.Add(link);
+        return link;
+    }
+
+    public void RemoveNiche(Guid nicheId) => _niches.RemoveAll(n => n.NicheId == nicheId);
+
+    public void RemoveVisibilityRule(Guid ruleId) => _visibilityRules.RemoveAll(r => r.Id == ruleId);
+
+    public void RemoveTraitTrack(Guid trackId) => _traitTracks.RemoveAll(t => t.Id == trackId);
 
     public void SetPersonalityTrait(string trait, int value)
     {
@@ -160,4 +251,25 @@ public sealed class Character : Entity
     }
 
     public bool CanPublishOrSell => Status == CharacterStatus.Active;
+}
+
+/// <summary>How a character talks (PRD §6.2). Stored as JSON.</summary>
+public sealed class VoiceProfile
+{
+    public List<string> ExampleLines { get; set; } = [];
+
+    public List<string> WordsUsed { get; set; } = [];
+
+    public List<string> WordsNever { get; set; } = [];
+
+    /// <summary>E.g. "all lowercase", "says lol a lot", "no punctuation".</summary>
+    public List<string> TypingQuirks { get; set; } = [];
+
+    public VoiceProfile Cleaned() => new()
+    {
+        ExampleLines = Niche.Clean(ExampleLines),
+        WordsUsed = Niche.Clean(WordsUsed),
+        WordsNever = Niche.Clean(WordsNever),
+        TypingQuirks = Niche.Clean(TypingQuirks),
+    };
 }

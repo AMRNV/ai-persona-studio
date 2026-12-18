@@ -11,5 +11,6 @@ if (builder.Configuration["KeyVault:Uri"] is { Length: > 0 } vaultUri)
 
 builder.Services.AddPersonaStudioCore(builder.Configuration);
 builder.Services.AddHostedService<StandingRefreshService>();
+builder.Services.AddHostedService<GenerationWorker>();
 
 await builder.Build().RunAsync();

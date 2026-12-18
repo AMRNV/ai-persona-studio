@@ -1,0 +1,168 @@
+@page "/characters/wizard"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Application.Characters
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject CharacterWizard Wizard
+@inject StudioScope Studio
+@inject NavigationManager Nav
+@inject TimeProvider Time
+
+<PageTitle>Character wizard · Persona Studio</PageTitle>
+
+<h1>Character wizard</h1>
+<p class="text-muted">Describe the character. The model drafts a full profile; you edit it; the engine creates a draft character and can then generate a reference sheet (PRD §6.12). Characters are fictional adults: canon age 21+, look 25+, never a real person.</p>
+
+<div class="ps-card mb-3">
+    <textarea class="form-control" rows="3" placeholder="e.g. a sarcastic alt-style tattoo artist in her 30s who nags fans to drink water and sleep" @bind="brief"></textarea>
+    <button class="btn btn-primary mt-2" disabled="@busy" @onclick="DraftAsync">@(busy ? "Drafting…" : "Draft profile")</button>
+</div>
+
+@foreach (var p in problems)
+{
+    <div class="alert alert-warning py-1">@p</div>
+}
+
+@if (draft is not null)
+{
+    <div class="ps-card">
+        <div class="row g-2">
+            <div class="col-md-6"><label class="form-label">Name</label><input class="form-control" @bind="draft.DisplayName" /></div>
+            <div class="col-3 col-md-2"><label class="form-label">Canon age</label><input class="form-control" type="number" min="21" @bind="draft.CanonAge" /></div>
+            <div class="col-9 col-md-4"><label class="form-label">Time zone</label><input class="form-control" @bind="draft.TimeZoneId" /></div>
+            <div class="col-md-6">
+                <label class="form-label">Persona mode</label>
+                <select class="form-select" @bind="draft.PersonaMode">
+                    @foreach (var mode in Enum.GetValues<PersonaMode>())
+                    {
+                        <option value="@mode">@mode</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6"><label class="form-label">Occupation</label><input class="form-control" @bind="draft.Occupation" /></div>
+            <div class="col-12"><label class="form-label">Short bio</label><input class="form-control" @bind="draft.ShortBio" /></div>
+            <div class="col-12"><label class="form-label">Backstory</label><textarea class="form-control" rows="3" @bind="draft.Backstory"></textarea></div>
+            <div class="col-md-6"><label class="form-label">Home city (fictional or vague)</label><input class="form-control" @bind="draft.HomeCity" /></div>
+            <div class="col-md-6"><label class="form-label">Interests</label><input class="form-control" @bind="interests" /></div>
+            <div class="col-12"><label class="form-label">Persona limits (topics she never touches)</label><input class="form-control" @bind="limits" /></div>
+            <div class="col-12"><label class="form-label">Voice: example lines (one per line)</label><textarea class="form-control" rows="2" @bind="exampleLines"></textarea></div>
+            <div class="col-md-4"><label class="form-label">Words she uses</label><input class="form-control" @bind="wordsUsed" /></div>
+            <div class="col-md-4"><label class="form-label">Words she never uses</label><input class="form-control" @bind="wordsNever" /></div>
+            <div class="col-md-4"><label class="form-label">Typing quirks</label><input class="form-control" @bind="quirks" /></div>
+            <div class="col-12"><label class="form-label">Appearance</label><textarea class="form-control" rows="2" @bind="draft.AppearanceDescription"></textarea></div>
+            <div class="col-12"><label class="form-label">Fixed traits</label><input class="form-control" @bind="fixedTraits" /></div>
+            <div class="col-12"><label class="form-label">Growth-nudge themes</label><input class="form-control" @bind="themes" /></div>
+        </div>
+
+        <h2 class="h6 mt-3">Archetype dimensions</h2>
+        <div class="row g-2">
+            @foreach (var d in dimensions)
+            {
+                <div class="col-6 col-md-4">
+                    <label class="form-label">@d.Name</label>
+                    <select class="form-select" value="@draft.Dimensions.GetValueOrDefault(d.Name)" @onchange="e => SetDimension(d.Name, e.Value?.ToString())">
+                        <option value="">—</option>
+                        @foreach (var v in d.Values)
+                        {
+                            <option value="@v">@v</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        <button class="btn btn-success mt-3" @onclick="CreateAsync">Create draft character</button>
+    </div>
+}
+
+@code {
+    private string brief = string.Empty;
+    private bool busy;
+    private CharacterDraft? draft;
+    private List<string> problems = [];
+    private List<PersonaStudio.Domain.Niches.ArchetypeDimension> dimensions = [];
+    private string interests = string.Empty, limits = string.Empty, exampleLines = string.Empty, wordsUsed = string.Empty;
+    private string wordsNever = string.Empty, quirks = string.Empty, fixedTraits = string.Empty, themes = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        dimensions = await db.ArchetypeDimensions.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+    }
+
+    private async Task DraftAsync()
+    {
+        busy = true;
+        problems = [];
+        try
+        {
+            var result = await Wizard.DraftAsync(brief, CancellationToken.None);
+            problems = [.. result.Problems];
+            if (result.Draft is { } d)
+            {
+                draft = d;
+                interests = Ui.Join(d.Interests);
+                limits = Ui.Join(d.PersonaLimits);
+                exampleLines = Ui.JoinLines(d.Voice.ExampleLines);
+                wordsUsed = Ui.Join(d.Voice.WordsUsed);
+                wordsNever = Ui.Join(d.Voice.WordsNever);
+                quirks = Ui.Join(d.Voice.TypingQuirks);
+                fixedTraits = Ui.Join(d.FixedTraits);
+                themes = Ui.Join(d.WellbeingThemes);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            problems = [$"The drafting model isn't reachable: {ex.Message}"];
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void SetDimension(string name, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            draft!.Dimensions.Remove(name);
+        }
+        else
+        {
+            draft!.Dimensions[name] = value;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        var d = draft!;
+        d.Interests = Ui.Split(interests);
+        d.PersonaLimits = Ui.Split(limits);
+        d.Voice = new VoiceProfile { ExampleLines = Ui.Lines(exampleLines), WordsUsed = Ui.Split(wordsUsed), WordsNever = Ui.Split(wordsNever), TypingQuirks = Ui.Split(quirks) };
+        d.FixedTraits = Ui.Split(fixedTraits);
+        d.WellbeingThemes = Ui.Split(themes);
+
+        problems = [.. Wizard.Validate(d)];
+        if (problems.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var character = Wizard.Create(d, DateOnly.FromDateTime(Time.GetUtcNow().UtcDateTime), dimensions);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Characters.Add(character);
+            db.AuditEvents.Add(PersonaStudio.Domain.Audit.AuditEvent.Create(Time.GetUtcNow(), PersonaStudio.Domain.Audit.AuditCategory.Operations, "character-created", await Studio.OperatorAsync(), nameof(Character), character.Id));
+            await db.SaveChangesAsync();
+            Nav.NavigateTo($"characters/{character.Id}");
+        }
+        catch (DomainRuleException ex)
+        {
+            problems = [ex.Message];
+        }
+    }
+}

@@ -1,0 +1,205 @@
+@page "/queue"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Content
+@using PersonaStudio.Domain.Library
+@using PersonaStudio.Infrastructure.Generation
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+
+<PageTitle>Approval queue · Persona Studio</PageTitle>
+
+<div class="d-flex align-items-center mb-2">
+    <h1 class="me-auto mb-0">Approval queue <small class="text-muted fs-6">@queue.Count waiting</small></h1>
+    <button class="btn btn-outline-secondary btn-sm" @onclick="LoadAsync">Refresh</button>
+</div>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+@if (current is null)
+{
+    <p>Nothing to review. Planned content appears here once generated.</p>
+    return;
+}
+
+<div class="mb-2">
+    <strong>@Name(current.CharacterId)</strong> · @current.RecipeName · @(current.TargetPlatform?.ToString() ?? "reference sheet") · @current.Rating
+    @if (current.OperatorNotes is { Length: > 0 } notes)
+    {
+        <small class="d-block text-muted">Notes: @notes</small>
+    }
+</div>
+
+<div class="ps-grid mb-3">
+    @foreach (var image in images)
+    {
+        bool? decision = decisions.TryGetValue(image.Id, out var d) ? d : null;
+        <div class="@TileClass(image, decision)">
+            <ImageTile Url="@urls.GetValueOrDefault(image.Id)" Alt="@($"#{image.Index + 1}")" Rating="@image.Rating" />
+            @if (image.Decision == ImageDecision.Blocked)
+            {
+                <small class="d-block text-danger">Blocked: @image.BlockReason</small>
+            }
+            else
+            {
+                @if (image.QcFlags.Count > 0)
+                {
+                    <small class="d-block text-warning-emphasis">Check: @Ui.Join(image.QcFlags)</small>
+                }
+                <div class="btn-group w-100 ps-actions mt-1">
+                    <button class="btn btn-sm @(decision == true ? "btn-success" : "btn-outline-success")" @onclick="() => decisions[image.Id] = true">✓</button>
+                    <button class="btn btn-sm @(decision == false ? "btn-danger" : "btn-outline-danger")" @onclick="() => decisions[image.Id] = false">✕</button>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<div class="ps-card">
+    <label class="form-label">Tags (approved images: library tags; rejected: reasons, e.g. hands, face visible, tattoo wrong)</label>
+    <input class="form-control mb-2" @bind="tags" />
+    @if (current.Purpose == ContentPurpose.Publish)
+    {
+        <label class="form-label">Caption</label>
+        <textarea class="form-control mb-2" rows="2" @bind="caption"></textarea>
+    }
+    <div class="d-flex flex-wrap gap-2 ps-actions">
+        <button class="btn btn-primary" disabled="@(!AllDecided)" @onclick="SubmitAsync">Save decisions</button>
+        <button class="btn btn-outline-success" disabled="@(Pending.Count == 0)" @onclick="ApproveAllAsync">Approve all</button>
+        <button class="btn btn-outline-danger" @onclick="RejectAllAsync">Reject all</button>
+    </div>
+    <label class="form-label mt-3">Regenerate with notes</label>
+    <div class="d-flex gap-2 ps-actions">
+        <input class="form-control" placeholder="e.g. less smile, tattoo on the left forearm" @bind="regenNotes" />
+        <button class="btn btn-outline-primary" @onclick="RegenerateAsync">Regenerate</button>
+    </div>
+</div>
+
+@code {
+    private List<ContentItem> queue = [];
+    private List<Character> characters = [];
+    private ContentItem? current;
+    private List<GeneratedImage> images = [];
+    private Dictionary<Guid, Uri> urls = [];
+    private Dictionary<Guid, bool> decisions = [];
+    private string tags = string.Empty, caption = string.Empty, regenNotes = string.Empty;
+    private string? message;
+    private bool messageIsError;
+
+    private List<GeneratedImage> Pending => [.. images.Where(i => i.Decision == ImageDecision.Pending)];
+
+    private bool AllDecided => Pending.Count > 0 && Pending.All(i => decisions.ContainsKey(i.Id));
+
+    private string Name(Guid id) => characters.FirstOrDefault(c => c.Id == id)?.DisplayName ?? "?";
+
+    private static string TileClass(GeneratedImage image, bool? decision) => image.Decision switch
+    {
+        ImageDecision.Blocked => "ps-blocked ps-rejected",
+        _ when decision == true => "ps-approved",
+        _ when decision == false => "ps-rejected",
+        _ => string.Empty,
+    };
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        characters = await db.Characters.AsNoTracking().ToListAsync();
+        queue = await db.ContentItems.AsNoTracking().Where(i => i.State == ContentState.InReview).OrderBy(i => i.PlannedFor).ToListAsync();
+        current = queue.FirstOrDefault();
+        images = [];
+        urls = [];
+        decisions = [];
+        tags = regenNotes = string.Empty;
+        caption = string.Empty;
+        if (current is null)
+        {
+            return;
+        }
+
+        images = await db.GeneratedImages.AsNoTracking().Where(i => i.ContentItemId == current.Id && i.Decision != ImageDecision.Rejected)
+            .OrderBy(i => i.CreatedAt).ThenBy(i => i.Index).ToListAsync();
+        foreach (var image in images.Where(i => i.FileDeletedAt is null))
+        {
+            var (url, _) = await Studio.RunAsync((s, _) => s.ReadUrlAsync(image, CancellationToken.None));
+            if (url is not null)
+            {
+                urls[image.Id] = url;
+            }
+        }
+
+        var item = current;
+        var (text, _) = await Studio.RunAsync((s, _) => s.GetCaptionAsync(item, CancellationToken.None));
+        caption = text ?? string.Empty;
+    }
+
+    private async Task<bool> SaveCaptionAsync(Guid itemId)
+    {
+        if (current?.Purpose != ContentPurpose.Publish)
+        {
+            return true;
+        }
+
+        var error = await Studio.RunAsync((s, by) => s.SetCaptionAsync(itemId, caption, by, CancellationToken.None));
+        if (error is not null)
+        {
+            (message, messageIsError) = (error, true);
+        }
+
+        return error is null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        var id = current!.Id;
+        if (!await SaveCaptionAsync(id))
+        {
+            return;
+        }
+
+        var tagList = Ui.Split(tags);
+        var reviews = Pending.Select(i => new ImageReview(i.Id, decisions[i.Id], tagList)).ToList();
+        await FinishAsync(await Studio.RunAsync((s, by) => s.ReviewAsync(id, reviews, by, CancellationToken.None)), "Saved.");
+    }
+
+    private Task ApproveAllAsync()
+    {
+        foreach (var i in Pending)
+        {
+            decisions[i.Id] = true;
+        }
+
+        return SubmitAsync();
+    }
+
+    private async Task RejectAllAsync()
+    {
+        var id = current!.Id;
+        var tagList = Ui.Split(tags);
+        await FinishAsync(await Studio.RunAsync((s, by) => s.RejectAsync(id, tagList, by, CancellationToken.None)), "Rejected.");
+    }
+
+    private async Task RegenerateAsync()
+    {
+        var id = current!.Id;
+        var tagList = Ui.Split(tags);
+        var notes = string.IsNullOrWhiteSpace(regenNotes) ? null : regenNotes.Trim();
+        await FinishAsync(await Studio.RunAsync((s, by) => s.RegenerateAsync(id, notes, tagList, by, CancellationToken.None)), "Sent back for regeneration.");
+    }
+
+    private async Task FinishAsync(string? error, string done)
+    {
+        (message, messageIsError) = error is null ? (done, false) : (error, true);
+        if (error is null)
+        {
+            await LoadAsync();
+        }
+    }
+}

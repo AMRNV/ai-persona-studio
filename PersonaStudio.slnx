@@ -8,6 +8,7 @@
     <Project Path="src/PersonaStudio.Worker/PersonaStudio.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/PersonaStudio.Application.Tests/PersonaStudio.Application.Tests.csproj" />
     <Project Path="tests/PersonaStudio.ArchitectureTests/PersonaStudio.ArchitectureTests.csproj" />
     <Project Path="tests/PersonaStudio.Domain.Tests/PersonaStudio.Domain.Tests.csproj" />
     <Project Path="tests/PersonaStudio.Safety.Tests/PersonaStudio.Safety.Tests.csproj" />

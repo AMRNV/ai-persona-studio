@@ -52,6 +52,22 @@ public sealed class VisibilityRule : Entity
 
     /// <summary>Allowed framings when the subject is shown, e.g. "partly hidden by hair".</summary>
     public List<string> AllowedFramings { get; private set; } = [];
+
+    /// <summary>Prompt directive when the subject is hidden, e.g. "face out of frame, cropped at the lips".</summary>
+    public string HiddenDirective { get; private set; } = string.Empty;
+
+    /// <summary>Negative-prompt terms when the subject is hidden, e.g. "face, eyes".</summary>
+    public List<string> HiddenNegativeTerms { get; private set; } = [];
+
+    /// <summary>True for rules about the face: image QC checks face detection against them (PRD §6.7).</summary>
+    public bool IsFaceRule => Subject.Contains("face", StringComparison.OrdinalIgnoreCase);
+
+    public void ConfigurePrompting(string hiddenDirective, IEnumerable<string> hiddenNegativeTerms, IEnumerable<string> allowedFramings)
+    {
+        HiddenDirective = hiddenDirective.Trim();
+        HiddenNegativeTerms = Niches.Niche.Clean(hiddenNegativeTerms);
+        AllowedFramings = Niches.Niche.Clean(allowedFramings);
+    }
 }
 
 /// <summary>

@@ -1,0 +1,93 @@
+@page "/library"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Library
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+
+<PageTitle>Library · Persona Studio</PageTitle>
+
+<h1>Library</h1>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <select class="form-select" style="max-width:16rem" @bind="characterId" @bind:after="LoadAsync">
+        <option value="">All characters</option>
+        @foreach (var c in characters)
+        {
+            <option value="@c.Id">@c.DisplayName</option>
+        }
+    </select>
+    <input class="form-control" style="max-width:16rem" placeholder="Tag" @bind="tag" @bind:after="LoadAsync" />
+</div>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+@if (images.Count == 0)
+{
+    <p>No approved images yet.</p>
+}
+
+<div class="ps-grid">
+    @foreach (var i in images)
+    {
+        <div>
+            <ImageTile Url="@urls.GetValueOrDefault(i.Id)" Alt="@($"{Name(i.CharacterId)} #{i.Index + 1}")" Rating="@i.Rating" />
+            <small class="d-block">@Name(i.CharacterId) · @Ui.Join(i.LibraryTags)</small>
+            <button class="btn btn-link btn-sm p-0" @onclick="() => UseAsReferenceAsync(i)">use as reference</button>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Character> characters = [];
+    private List<GeneratedImage> images = [];
+    private Dictionary<Guid, Uri> urls = [];
+    private string characterId = string.Empty, tag = string.Empty;
+    private string? message;
+    private bool messageIsError;
+
+    private string Name(Guid id) => characters.FirstOrDefault(c => c.Id == id)?.DisplayName ?? "?";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        characters = await db.Characters.AsNoTracking().OrderBy(c => c.DisplayName).ToListAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var query = db.GeneratedImages.AsNoTracking().Where(i => i.Decision == ImageDecision.Approved && i.FileDeletedAt == null);
+        if (Guid.TryParse(characterId, out var c))
+        {
+            query = query.Where(i => i.CharacterId == c);
+        }
+
+        var list = await query.OrderByDescending(i => i.CreatedAt).Take(300).ToListAsync();
+        var wanted = tag.Trim();
+        images = wanted.Length == 0 ? list : [.. list.Where(i => i.LibraryTags.Contains(wanted, StringComparer.OrdinalIgnoreCase))];
+        images = [.. images.Take(120)];
+
+        urls = [];
+        foreach (var image in images)
+        {
+            var (url, _) = await Studio.RunAsync((s, _) => s.ReadUrlAsync(image, CancellationToken.None));
+            if (url is not null)
+            {
+                urls[image.Id] = url;
+            }
+        }
+    }
+
+    private async Task UseAsReferenceAsync(GeneratedImage image)
+    {
+        var (_, error) = await Studio.RunAsync((s, by) => s.UseAsReferenceAsync(image.Id, $"library #{image.Index + 1}", by, CancellationToken.None));
+        (message, messageIsError) = error is null ? ("Added as a reference.", false) : (error, true);
+    }
+}

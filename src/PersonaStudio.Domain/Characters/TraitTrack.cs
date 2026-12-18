@@ -36,6 +36,33 @@ public sealed class TraitTrack : Entity
 
     public IReadOnlyList<TraitPhase> Phases => _phases;
 
+    /// <summary>
+    /// How values turn into prompt words, e.g. body fat ≤ 14 → "very lean, visible abs" (PRD §6.3).
+    /// Ordered by <see cref="TraitBand.UpTo"/>; the first band whose limit is ≥ the value wins.
+    /// </summary>
+    public List<TraitBand> PromptBands { get; private set; } = [];
+
+    public void SetPromptBands(IEnumerable<TraitBand> bands)
+    {
+        var list = bands.Where(b => !string.IsNullOrWhiteSpace(b.Term)).OrderBy(b => b.UpTo).ToList();
+        if (list.Select(b => b.UpTo).Distinct().Count() != list.Count)
+        {
+            throw new DomainRuleException("Two prompt bands can't share the same limit.");
+        }
+
+        PromptBands = list;
+    }
+
+    /// <summary>Prompt words for the value on a date; falls back to "body fat 18%".</summary>
+    public string DescribeOn(DateOnly date)
+    {
+        var value = ValueOn(date);
+        var band = PromptBands.FirstOrDefault(b => value <= b.UpTo) ?? (PromptBands.Count > 0 ? PromptBands[^1] : null);
+        return band?.Term ?? $"{TraitName} {value:0.##}{Unit}";
+    }
+
+    public void ClearPhases() => _phases.Clear();
+
     /// <summary>Appends a phase directly after the previous one.</summary>
     public TraitPhase AddPhase(string name, DateOnly? start, int durationDays, decimal startValue, decimal endValue)
     {
@@ -106,6 +133,9 @@ public sealed class TraitTrack : Entity
         return null;
     }
 }
+
+/// <summary>Values up to <paramref name="UpTo"/> are described with <paramref name="Term"/>.</summary>
+public sealed record TraitBand(decimal UpTo, string Term);
 
 public sealed class TraitPhase : Entity
 {

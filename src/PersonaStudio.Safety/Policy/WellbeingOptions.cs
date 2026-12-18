@@ -63,6 +63,11 @@ public static class SafetyLimits
     public const int LatestProactiveHour = 22;
     public const int InstagramWindowHours = 24;
 
+    /// <summary>PRD §9.1 layer 3: any face estimated younger than this is blocked.</summary>
+    public const int MinimumEstimatedFaceAge = 25;
+
+    public const int MinimumImageSidePixels = 512;
+
     /// <summary>Returns every way the options are looser than the limits (empty = valid).</summary>
     public static IReadOnlyList<string> Validate(WellbeingOptions o)
     {

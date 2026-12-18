@@ -25,6 +25,7 @@ builder.Services.AddPersonaStudioCore(builder.Configuration);
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityRedirectManager>();
+builder.Services.AddScoped<PersonaStudio.Web.Services.StudioScope>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 
 builder.Services.AddAuthentication(options =>
@@ -39,7 +40,7 @@ builder.Services.AddAuthorizationBuilder().AddOperatorPolicy();
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {
         options.SignIn.RequireConfirmedAccount = true;
-        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+        DesignTimeDbContextFactory.ConfigureStores(options);
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
         options.Password.RequiredLength = 14;
@@ -81,6 +82,15 @@ else
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
+}
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<PersonaStudioDbContext>();
+    if (await db.Database.CanConnectAsync())
+    {
+        await CatalogSeeder.SeedAsync(db, app.Services.GetRequiredService<ProviderModeInfo>().IsDemo, TimeProvider.System, CancellationToken.None);
+    }
 }
 
 await OperatorSeeder.SeedAsync(

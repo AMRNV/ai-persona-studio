@@ -47,8 +47,11 @@ public sealed class AppearanceVersion : Entity
     /// <summary>Per mutable trait (e.g. "hair colour"), the allowed values (PRD §6.3).</summary>
     public Dictionary<string, List<string>> MutableTraitRules { get; private set; } = [];
 
-    /// <summary>Registered LoRA identifiers used for this version (ADR-0005).</summary>
+    /// <summary>Registered LoRA keys used for this version (ADR-0005). Must be in the model registry.</summary>
     public List<string> LoraIds { get; private set; } = [];
+
+    /// <summary>Registered base model key (SDXL-family, commercially licensed; ADR-0005).</summary>
+    public string? BaseModelKey { get; private set; }
 
     public IReadOnlyList<BodyMark> BodyMarks => _bodyMarks;
 
@@ -59,8 +62,34 @@ public sealed class AppearanceVersion : Entity
         return mark;
     }
 
-    public void AllowMutableValues(string trait, params string[] values) =>
-        MutableTraitRules[trait] = [.. values];
+    public void AllowMutableValues(string trait, params string[] values)
+    {
+        if (string.IsNullOrWhiteSpace(trait))
+        {
+            throw new DomainRuleException("A mutable trait needs a name.");
+        }
+
+        var cleaned = Niches.Niche.Clean(values);
+        if (cleaned.Count == 0)
+        {
+            MutableTraitRules.Remove(trait.Trim());
+            return;
+        }
+
+        MutableTraitRules[trait.Trim()] = cleaned;
+    }
+
+    public void SetDescription(string description) => Description = description.Trim();
+
+    public void SetFixedTraits(IEnumerable<string> traits) => FixedTraits = Niches.Niche.Clean(traits);
+
+    public void SetModels(string? baseModelKey, IEnumerable<string> loraKeys)
+    {
+        BaseModelKey = string.IsNullOrWhiteSpace(baseModelKey) ? null : baseModelKey.Trim();
+        LoraIds = Niches.Niche.Clean(loraKeys);
+    }
+
+    public void RemoveBodyMark(Guid bodyMarkId) => _bodyMarks.RemoveAll(m => m.Id == bodyMarkId);
 
     public bool IsAllowed(string trait, string value) =>
         MutableTraitRules.TryGetValue(trait, out var allowed)
@@ -93,8 +122,21 @@ public sealed class BodyMark : Entity
 
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>Storage key of the reference crop used for inpainting.</summary>
-    public string? ReferenceImageKey { get; set; }
+    /// <summary>
+    /// Reference crop used for inpainting. Must be a registered <see cref="Library.ReferenceImage"/>
+    /// (engine-generated or attested synthetic; safety layer 4).
+    /// </summary>
+    public Guid? ReferenceImageId { get; private set; }
+
+    public void AttachReference(Library.ReferenceImage reference, Guid characterId)
+    {
+        if (reference.CharacterId != characterId)
+        {
+            throw new DomainRuleException("A body mark can only use a reference image of the same character.");
+        }
+
+        ReferenceImageId = reference.Id;
+    }
 
     /// <summary>Prompt fragment, e.g. "fine-line mountain tattoo on the inside of the right forearm".</summary>
     public string ToPromptFragment() =>

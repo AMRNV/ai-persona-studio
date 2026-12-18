@@ -4,12 +4,19 @@ using PersonaStudio.Safety.Policy;
 
 namespace PersonaStudio.Application.Abstractions;
 
-/// <summary>A ComfyUI job in a provider-neutral format (ADR-0004).</summary>
+/// <summary>
+/// Where the GPU job uploads one output image (ADR-0003, PRD §13.3). The NSFW target is always present:
+/// the classifier on the GPU worker sends anything NSFW or uncertain there. The SFW target is only given
+/// for items planned as SFW.
+/// </summary>
+public sealed record ImageOutputTarget(int Index, string? SfwKey, Uri? SfwUploadUrl, string NsfwKey, Uri NsfwUploadUrl);
+
+/// <summary>A ComfyUI job in a provider-neutral format (ADR-0004). See /workflows/README.md.</summary>
 public sealed record ImageJob(
-    Guid ContentItemId,
+    Guid RunId,
     string WorkflowName,
     IReadOnlyDictionary<string, string> Inputs,
-    Uri OutputUploadUrl,
+    IReadOnlyList<ImageOutputTarget> Outputs,
     ContentRating TargetRating);
 
 public enum ImageJobStatus
@@ -20,7 +27,20 @@ public enum ImageJobStatus
     Failed = 4,
 }
 
-public sealed record ImageJobResult(string JobId, ImageJobStatus Status, ContentRating? ClassifiedRating, string? Error);
+/// <summary>One uploaded image and what the classifiers on the GPU worker found (PRD §7.5).</summary>
+public sealed record ImageOutput(
+    int Index,
+    bool StoredInNsfwStore,
+    string StorageKey,
+    ContentRating ClassifiedRating,
+    bool RatingUncertain,
+    bool FaceDetected,
+    IReadOnlyList<double> FaceAgeEstimates,
+    int Width,
+    int Height,
+    bool LooksBlank);
+
+public sealed record ImageJobResult(string JobId, ImageJobStatus Status, IReadOnlyList<ImageOutput> Outputs, string? Error);
 
 public interface IImageGenerationProvider
 {
@@ -38,6 +58,9 @@ public enum ChatModelRole
     SafetyClassifier = 2,
     Extraction = 3,
     Judge = 4,
+
+    /// <summary>Drafting profiles in the character wizard (PRD §6.12).</summary>
+    Drafting = 5,
 }
 
 public sealed record ChatTurn(string Role, string Content);

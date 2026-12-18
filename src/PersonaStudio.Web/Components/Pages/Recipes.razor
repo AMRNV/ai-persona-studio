@@ -1,0 +1,136 @@
+@page "/recipes"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Content
+@using PersonaStudio.Infrastructure.Generation
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+
+<PageTitle>Recipes · Persona Studio</PageTitle>
+
+<h1>Recipes</h1>
+<p class="text-muted">A recipe is a reusable shot: template, framing, outfit and location tags, image count and workflow. Templates may use <code>{character}</code>, <code>{outfit}</code> and <code>{location}</code>. NSFW templates are stored in the private NSFW store and screened before saving.</p>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+<table class="table table-sm align-middle">
+    <thead><tr><th>Name</th><th>Type</th><th>Rating</th><th>Platforms</th><th>Images</th><th>Workflow</th><th>Template</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var r in recipes)
+        {
+            <tr class="@(r.IsActive ? string.Empty : "text-muted")">
+                <td>@r.Name</td>
+                <td>@r.ContentType</td>
+                <td>@r.Explicitness</td>
+                <td>@string.Join(", ", r.Platforms)</td>
+                <td>@r.ImageCount</td>
+                <td><code>@r.WorkflowName</code></td>
+                <td><small>@(r.PromptTemplate ?? "(in NSFW store)")</small></td>
+                <td><button class="btn btn-link btn-sm" @onclick="() => ToggleAsync(r.Id)">@(r.IsActive ? "retire" : "restore")</button></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2 class="h5">New recipe</h2>
+<div class="row g-2 ps-card">
+    <div class="col-md-5"><label class="form-label">Name</label><input class="form-control" @bind="name" /></div>
+    <div class="col-6 col-md-3">
+        <label class="form-label">Type</label>
+        <select class="form-select" @bind="type">
+            @foreach (var t in Enum.GetValues<ContentType>().Where(t => t != ContentType.ReferenceSheet))
+            {
+                <option value="@t">@t</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-2"><label class="form-label">Images</label><input class="form-control" type="number" min="1" max="@Recipe.MaxImages" @bind="count" /></div>
+    <div class="col-md-2">
+        <label class="form-label">Explicitness</label>
+        <select class="form-select" @bind="explicitness">
+            @foreach (var e in Enum.GetValues<Explicitness>())
+            {
+                <option value="@e">@e</option>
+            }
+        </select>
+    </div>
+    <div class="col-12"><label class="form-label">Template</label><textarea class="form-control" rows="2" placeholder="{character} drinking coffee by a window, wearing {outfit}, {location}" @bind="template"></textarea></div>
+    <div class="col-md-6"><label class="form-label">Framing</label><input class="form-control" placeholder="waist-up, phone selfie" @bind="framing" /></div>
+    <div class="col-md-6"><label class="form-label">Workflow</label><input class="form-control" @bind="workflow" /></div>
+    <div class="col-md-6"><label class="form-label">Outfit tags</label><input class="form-control" @bind="outfitTags" /></div>
+    <div class="col-md-6"><label class="form-label">Location tags</label><input class="form-control" @bind="locationTags" /></div>
+    <div class="col-12">
+        @foreach (var p in Enum.GetValues<Platform>())
+        {
+            <label class="form-check form-check-inline">
+                <input type="checkbox" class="form-check-input" checked="@platforms.Contains(p)" @onchange="e => Toggle(p, (bool)e.Value!)" /> @p
+            </label>
+        }
+    </div>
+    <div class="col-12"><button class="btn btn-primary" @onclick="CreateAsync">Create recipe</button></div>
+</div>
+
+@code {
+    private List<Recipe> recipes = [];
+    private string name = string.Empty, template = string.Empty, framing = string.Empty, workflow = "sdxl-character-v1", outfitTags = string.Empty, locationTags = string.Empty;
+    private ContentType type = ContentType.FeedPost;
+    private Explicitness explicitness = Explicitness.SfwOnly;
+    private int count = 1;
+    private HashSet<Platform> platforms = [];
+    private string? message;
+    private bool messageIsError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        recipes = await db.Recipes.AsNoTracking().OrderByDescending(r => r.IsActive).ThenBy(r => r.Name).ToListAsync();
+    }
+
+    private void Toggle(Platform p, bool on)
+    {
+        if (on)
+        {
+            platforms.Add(p);
+        }
+        else
+        {
+            platforms.Remove(p);
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        var input = new RecipeInput(name, type, template, framing, Ui.Split(outfitTags), Ui.Split(locationTags), count, explicitness, [.. platforms], workflow);
+        var (recipe, error) = await Studio.RunAsync((s, by) => s.CreateRecipeAsync(input, by, CancellationToken.None));
+        (message, messageIsError) = error is null ? ($"{recipe!.Name} created.", false) : (error, true);
+        if (error is null)
+        {
+            name = template = framing = string.Empty;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ToggleAsync(Guid id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var recipe = await db.Recipes.FirstAsync(r => r.Id == id);
+        if (recipe.IsActive)
+        {
+            recipe.Deactivate();
+        }
+        else
+        {
+            recipe.Activate();
+        }
+
+        await db.SaveChangesAsync();
+        await LoadAsync();
+    }
+}

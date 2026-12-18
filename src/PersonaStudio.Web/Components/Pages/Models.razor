@@ -1,0 +1,125 @@
+@page "/models"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Models
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject TimeProvider Time
+
+<PageTitle>Models · Persona Studio</PageTitle>
+
+<h1>Model registry</h1>
+<p class="text-muted">The engine refuses to generate with a base model or LoRA that isn't registered here with a licence allowing commercial use (ADR-0005). Character LoRAs are trained outside the engine from approved reference sheets, then registered here.</p>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+<table class="table table-sm align-middle">
+    <thead><tr><th>Key</th><th>Kind</th><th>Style</th><th>Licence</th><th>Commercial</th><th>Character</th><th>Notes</th></tr></thead>
+    <tbody>
+        @foreach (var m in models)
+        {
+            <tr>
+                <td><code>@m.Key</code></td>
+                <td>@m.Kind</td>
+                <td>@m.Style</td>
+                <td>@if (m.LicenceUrl is not null) { <a href="@m.LicenceUrl" target="_blank" rel="noopener">@m.Licence</a> } else { @m.Licence }</td>
+                <td>@(m.CommercialUseAllowed ? "yes" : "NO")</td>
+                <td>@(characters.FirstOrDefault(c => c.Id == m.CharacterId)?.DisplayName)</td>
+                <td><small>@m.Notes</small></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2 class="h5">Register</h2>
+<div class="row g-2 ps-card">
+    <div class="col-md-4"><label class="form-label">Key (file name on the GPU worker)</label><input class="form-control" @bind="key" /></div>
+    <div class="col-6 col-md-2">
+        <label class="form-label">Kind</label>
+        <select class="form-select" @bind="kind">
+            @foreach (var k in Enum.GetValues<ModelKind>())
+            {
+                <option value="@k">@k</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label">Style</label>
+        <select class="form-select" @bind="style">
+            <option value="">—</option>
+            @foreach (var s in Enum.GetValues<ModelStyle>())
+            {
+                <option value="@s">@s</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label">Character (LoRAs)</label>
+        <select class="form-select" @bind="characterId">
+            <option value="">—</option>
+            @foreach (var c in characters)
+            {
+                <option value="@c.Id">@c.DisplayName</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4"><label class="form-label">Licence</label><input class="form-control" placeholder="CreativeML Open RAIL++-M" @bind="licence" /></div>
+    <div class="col-md-6"><label class="form-label">Licence URL</label><input class="form-control" @bind="licenceUrl" /></div>
+    <div class="col-md-2 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="commercial" /> Commercial use allowed</label></div>
+    <div class="col-12"><label class="form-label">Notes</label><input class="form-control" @bind="notes" /></div>
+    <div class="col-12"><button class="btn btn-primary" @onclick="RegisterAsync">Register</button></div>
+</div>
+
+@code {
+    private List<ModelAsset> models = [];
+    private List<Character> characters = [];
+    private string key = string.Empty, licence = string.Empty, licenceUrl = string.Empty, notes = string.Empty, style = string.Empty, characterId = string.Empty;
+    private ModelKind kind = ModelKind.Lora;
+    private bool commercial;
+    private string? message;
+    private bool messageIsError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        models = await db.ModelAssets.AsNoTracking().OrderBy(m => m.Kind).ThenBy(m => m.Key).ToListAsync();
+        characters = await db.Characters.AsNoTracking().OrderBy(c => c.DisplayName).ToListAsync();
+    }
+
+    private async Task RegisterAsync()
+    {
+        try
+        {
+            Uri? url = null;
+            if (!string.IsNullOrWhiteSpace(licenceUrl) && !Uri.TryCreate(licenceUrl.Trim(), UriKind.Absolute, out url))
+            {
+                throw new DomainRuleException("The licence URL isn't a valid absolute URL.");
+            }
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (await db.ModelAssets.AnyAsync(m => m.Key == key.Trim()))
+            {
+                throw new DomainRuleException($"{key.Trim()} is already registered.");
+            }
+
+            var asset = ModelAsset.Register(key, kind, Enum.TryParse<ModelStyle>(style, out var s) ? s : null, licence, url, commercial,
+                Guid.TryParse(characterId, out var c) ? c : null, notes, Time.GetUtcNow());
+            db.ModelAssets.Add(asset);
+            await db.SaveChangesAsync();
+            (message, messageIsError) = ($"{asset.Key} registered.", false);
+            key = notes = string.Empty;
+            await LoadAsync();
+        }
+        catch (DomainRuleException ex)
+        {
+            (message, messageIsError) = (ex.Message, true);
+        }
+    }
+}

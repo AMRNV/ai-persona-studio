@@ -8,7 +8,10 @@ using PersonaStudio.Safety.Policy;
 
 namespace PersonaStudio.Infrastructure.Providers;
 
-/// <summary>Pretends to run ComfyUI jobs; every job succeeds with the planned rating.</summary>
+/// <summary>
+/// Pretends to run ComfyUI jobs. Every image "uploads" to the store matching the planned rating, with
+/// classifier results that pass QC (adult face age, right size). Uploads nothing: in-memory stores only.
+/// </summary>
 public sealed class MockImageGenerationProvider : IImageGenerationProvider
 {
     private readonly ConcurrentDictionary<string, ImageJob> _jobs = new(StringComparer.Ordinal);
@@ -22,21 +25,67 @@ public sealed class MockImageGenerationProvider : IImageGenerationProvider
         return Task.FromResult(id);
     }
 
-    public Task<ImageJobResult> GetResultAsync(string jobId, CancellationToken cancellationToken) =>
-        Task.FromResult(_jobs.TryGetValue(jobId, out var job)
-            ? new ImageJobResult(jobId, ImageJobStatus.Succeeded, job.TargetRating, null)
-            : new ImageJobResult(jobId, ImageJobStatus.Failed, null, "Unknown job."));
+    public Task<ImageJobResult> GetResultAsync(string jobId, CancellationToken cancellationToken)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job))
+        {
+            return Task.FromResult(new ImageJobResult(jobId, ImageJobStatus.Failed, [], "Unknown job (mock jobs don't survive a restart)."));
+        }
+
+        var faceVisible = !job.Inputs.TryGetValue("face_must_be_hidden", out var hidden) || hidden != "true";
+        var outputs = job.Outputs.Select(t =>
+        {
+            var sfw = job.TargetRating == ContentRating.Sfw && t.SfwKey is not null;
+            return new ImageOutput(
+                t.Index,
+                StoredInNsfwStore: !sfw,
+                StorageKey: sfw ? t.SfwKey! : t.NsfwKey,
+                ClassifiedRating: job.TargetRating,
+                RatingUncertain: false,
+                FaceDetected: faceVisible,
+                FaceAgeEstimates: faceVisible ? [31.0] : [],
+                Width: 832,
+                Height: 1216,
+                LooksBlank: false);
+        }).ToList();
+
+        return Task.FromResult(new ImageJobResult(jobId, ImageJobStatus.Succeeded, outputs, null));
+    }
 }
 
 /// <summary>Canned replies for demo mode and tests.</summary>
 public sealed class MockChatModelProvider : IChatModelProvider
 {
+    /// <summary>An SFW demo profile, whatever the brief says.</summary>
+    public const string MockDraft = """
+        {
+          "displayName": "Wren Hollis",
+          "canonAge": 29,
+          "timeZoneId": "America/Halifax",
+          "personaMode": "Supportive",
+          "shortBio": "Trail runner and amateur potter. Fictional, AI-generated.",
+          "backstory": "Grew up on the coast, moved inland for work, and took up running to make friends in a new town.",
+          "occupation": "Landscape architect",
+          "homeCity": "a small coastal town",
+          "interests": ["trail running", "pottery", "sea swimming"],
+          "personaLimits": ["politics"],
+          "voice": { "exampleLines": ["ok but did you stretch after", "proud of you, genuinely"], "wordsUsed": ["genuinely", "lowkey"], "wordsNever": ["babe"], "typingQuirks": ["mostly lowercase"] },
+          "personality": { "warmth": 8, "dominance": 3, "playfulness": 6, "sarcasm": 4, "flirtiness": 4, "verbosity": 5, "emojiUse": 3, "profanity": 2 },
+          "appearanceDescription": "athletic build, freckles across the nose, warm brown eyes, sun-streaked chestnut hair",
+          "fixedTraits": ["warm brown eyes", "freckles across the nose", "175 cm tall"],
+          "mutableTraits": { "hair style": ["low ponytail", "loose waves", "braid"], "makeup": ["none", "light"] },
+          "dimensions": { "Age band": "25-29", "Body type": "athletic", "Aesthetic": "sporty" },
+          "wellbeingThemes": ["fitness", "social", "creativity"]
+        }
+        """;
+
     public Task<string> CompleteAsync(ChatModelRole role, IReadOnlyList<ChatTurn> conversation, CancellationToken cancellationToken) =>
         Task.FromResult(role switch
         {
             ChatModelRole.SafetyClassifier => "{\"labels\":[]}",
             ChatModelRole.Extraction => "[]",
             ChatModelRole.Judge => "{\"score\":1.0}",
+            ChatModelRole.Drafting => MockDraft,
             _ => "(mock reply) proud of you for checking in. drink some water and go for a walk today.",
         });
 }

@@ -1,0 +1,23 @@
+@* Shows an image from a short-lived signed URL, or a placeholder in demo mode. *@
+<div class="ps-tile @(Rating == PersonaStudio.Domain.Common.ContentRating.Nsfw ? "ps-nsfw" : string.Empty)">
+    @if (Ui.CanDisplay(Url))
+    {
+        <img src="@Url" alt="@Alt" loading="lazy" />
+    }
+    else
+    {
+        <div class="ps-placeholder">@Alt<br /><small>preview unavailable in demo mode</small></div>
+    }
+    @if (Rating == PersonaStudio.Domain.Common.ContentRating.Nsfw)
+    {
+        <span class="badge text-bg-dark ps-badge">NSFW · S3</span>
+    }
+</div>
+
+@code {
+    [Parameter] public Uri? Url { get; set; }
+
+    [Parameter] public string Alt { get; set; } = "image";
+
+    [Parameter] public PersonaStudio.Domain.Common.ContentRating Rating { get; set; }
+}

@@ -1,0 +1,145 @@
+@page "/content"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using PersonaStudio.Domain.Characters
+@using PersonaStudio.Domain.Common
+@using PersonaStudio.Domain.Content
+@using PersonaStudio.Infrastructure.Persistence
+@inject IDbContextFactory<PersonaStudioDbContext> DbFactory
+@inject StudioScope Studio
+@inject TimeProvider Time
+
+<PageTitle>Content · Persona Studio</PageTitle>
+
+<h1>Content</h1>
+
+@if (message is not null)
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success") py-1">@message</div>
+}
+
+<div class="row g-2 ps-card mb-4">
+    <div class="col-md-3">
+        <label class="form-label">Character</label>
+        <select class="form-select" @bind="characterId">
+            <option value="">—</option>
+            @foreach (var c in characters.Where(c => c.Status == CharacterStatus.Active))
+            {
+                <option value="@c.Id">@c.DisplayName</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">Recipe</label>
+        <select class="form-select" @bind="recipeId">
+            <option value="">—</option>
+            @foreach (var r in recipes.Where(r => r.ContentType != ContentType.ReferenceSheet && r.Targets(platform)))
+            {
+                <option value="@r.Id">@r.Name (@r.Explicitness, @r.ImageCount)</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label">Platform</label>
+        <select class="form-select" @bind="platform">
+            @foreach (var p in Enum.GetValues<Platform>())
+            {
+                <option value="@p">@p</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-2"><label class="form-label">Planned for</label><input class="form-control" type="datetime-local" @bind="plannedFor" /></div>
+    <div class="col-6 col-md-2"><label class="form-label">Price (CAD)</label><input class="form-control" type="number" step="0.01" @bind="price" /></div>
+    <div class="col-12 d-flex gap-2 align-items-center">
+        <label class="form-check me-auto"><input type="checkbox" class="form-check-input" @bind="generateNow" /> Generate now</label>
+        <button class="btn btn-primary" @onclick="PlanAsync">Plan</button>
+    </div>
+</div>
+
+<table class="table table-sm align-middle">
+    <thead><tr><th>Planned</th><th>Character</th><th>Recipe</th><th>Platform</th><th>Rating</th><th>State</th><th>Generation</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var i in items)
+        {
+            <tr>
+                <td>@i.PlannedFor.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</td>
+                <td>@characters.FirstOrDefault(c => c.Id == i.CharacterId)?.DisplayName</td>
+                <td>@i.RecipeName @(i.Purpose == ContentPurpose.ReferenceSheet ? "(reference sheet)" : string.Empty)</td>
+                <td>@i.TargetPlatform</td>
+                <td>@i.Rating</td>
+                <td>@i.State</td>
+                <td>
+                    @if (i.State == ContentState.Planned && i.GenerationRequestedAt is not null)
+                    {
+                        <span>requested, attempt @i.GenerationAttempts</span>
+                    }
+                    @if (i.LastError is { Length: > 0 } err)
+                    {
+                        <small class="d-block text-danger">@err</small>
+                    }
+                </td>
+                <td>
+                    @if (i.State == ContentState.Planned && i.GenerationRequestedAt is null)
+                    {
+                        <button class="btn btn-outline-primary btn-sm" @onclick="() => GenerateAsync(i.Id)">Generate</button>
+                    }
+                    else if (i.State == ContentState.InReview)
+                    {
+                        <a class="btn btn-outline-success btn-sm" href="queue">Review</a>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Character> characters = [];
+    private List<Recipe> recipes = [];
+    private List<ContentItem> items = [];
+    private string characterId = string.Empty, recipeId = string.Empty;
+    private Platform platform = Platform.Fanvue;
+    private DateTime plannedFor;
+    private decimal? price;
+    private bool generateNow = true;
+    private string? message;
+    private bool messageIsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        plannedFor = Time.GetUtcNow().UtcDateTime.AddDays(1).Date.AddHours(17);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        characters = await db.Characters.AsNoTracking().OrderBy(c => c.DisplayName).ToListAsync();
+        recipes = await db.Recipes.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Name).ToListAsync();
+        items = await db.ContentItems.AsNoTracking()
+            .Where(i => i.State != ContentState.Published && i.State != ContentState.Rejected)
+            .OrderBy(i => i.PlannedFor).Take(200).ToListAsync();
+    }
+
+    private async Task PlanAsync()
+    {
+        if (!Guid.TryParse(characterId, out var c) || !Guid.TryParse(recipeId, out var r))
+        {
+            (message, messageIsError) = ("Pick a character and a recipe.", true);
+            return;
+        }
+
+        var at = new DateTimeOffset(DateTime.SpecifyKind(plannedFor, DateTimeKind.Utc));
+        var (_, error) = await Studio.RunAsync((s, by) => s.PlanAsync(c, r, platform, at, price, generateNow, by, CancellationToken.None));
+        (message, messageIsError) = error is null ? (generateNow ? "Planned; the worker picks it up within a minute." : "Planned.", false) : (error, true);
+        await LoadAsync();
+    }
+
+    private async Task GenerateAsync(Guid id)
+    {
+        var error = await Studio.RunAsync((s, by) => s.RequestGenerationAsync(id, null, by, CancellationToken.None));
+        (message, messageIsError) = error is null ? ("Generation requested.", false) : (error, true);
+        await LoadAsync();
+    }
+}

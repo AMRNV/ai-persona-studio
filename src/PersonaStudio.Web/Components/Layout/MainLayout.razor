@@ -1,4 +1,5 @@
 ﻿@inherits LayoutComponentBase
+@inject PersonaStudio.Infrastructure.ProviderModeInfo Mode
 
 <div class="page">
     <div class="sidebar">
@@ -7,7 +8,10 @@
 
     <main>
         <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            @if (Mode.IsDemo)
+            {
+                <span class="badge text-bg-warning">Demo mode: mock GPU, mock chat, in-memory storage</span>
+            }
         </div>
 
         <article class="content px-4">

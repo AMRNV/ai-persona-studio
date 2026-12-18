@@ -55,7 +55,15 @@ public sealed class WellbeingPolicyEngine
         _bannedTerms = new BannedTermFilter(options.AdditionalBannedTerms);
         Inbound = new InboundAnalyzer(options.Safewords);
         Standing = new Standing.StandingRules(options, time);
+        Niches = new Content.NicheGate(_bannedTerms, time);
+        Images = new Content.ImageSafetyGate(time);
     }
+
+    /// <summary>The niche safety gate (PRD §6.11).</summary>
+    public Content.NicheGate Niches { get; }
+
+    /// <summary>Safety layer 3: output image checks (PRD §9.1).</summary>
+    public Content.ImageSafetyGate Images { get; }
 
     public InboundAnalyzer Inbound { get; }
 

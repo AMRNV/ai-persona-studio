@@ -7,8 +7,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PersonaStudio.Application.Abstractions;
+using PersonaStudio.Application.Characters;
+using PersonaStudio.Application.Generation;
 using PersonaStudio.Application.Messaging;
 using PersonaStudio.Domain.Common;
+using PersonaStudio.Infrastructure.Generation;
 using PersonaStudio.Infrastructure.Persistence;
 using PersonaStudio.Infrastructure.Providers;
 using PersonaStudio.Infrastructure.Storage;
@@ -49,6 +52,12 @@ public sealed class StorageOptions
     public string? NsfwS3SecretKey { get; set; }
 }
 
+/// <summary>Which provider mode the app started in (the UI shows a demo banner in mock mode).</summary>
+public sealed record ProviderModeInfo(ProviderMode Mode)
+{
+    public bool IsDemo => Mode == ProviderMode.Mock;
+}
+
 public static class DependencyInjection
 {
     public static IServiceCollection AddPersonaStudioCore(this IServiceCollection services, IConfiguration configuration)
@@ -70,6 +79,11 @@ public static class DependencyInjection
         services.AddScoped<IAuditLog, EfAuditLog>();
         services.AddScoped<IKillSwitch, EfKillSwitch>();
         services.AddScoped<MessageDispatcher>();
+        services.AddScoped<SemanticPromptClassifier>();
+        services.AddScoped<CharacterWizard>();
+        services.AddScoped<GenerationPipeline>();
+        services.AddScoped<ContentStudio>();
+        services.AddSingleton(new ProviderModeInfo(mode));
 
         if (mode == ProviderMode.Mock)
         {
