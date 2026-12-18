@@ -1,5 +1,6 @@
 using Amazon.Runtime;
 using Amazon.S3;
+using Amazon.SageMakerRuntime;
 using Azure.Identity;
 using Azure.Storage.Blobs;
 using Microsoft.EntityFrameworkCore;
@@ -120,9 +121,10 @@ public static class DependencyInjection
             s3Config.ForcePathStyle = true;
         }
 
-        IAmazonS3 s3 = storage.NsfwS3AccessKey is { Length: > 0 } key
-            ? new AmazonS3Client(new BasicAWSCredentials(key, storage.NsfwS3SecretKey), s3Config)
-            : new AmazonS3Client(s3Config);
+        // One bucket-scoped IAM user for S3 and the GPU endpoint (infra/README.md); the default AWS
+        // credential chain when no key is configured.
+        AWSCredentials? credentials = storage.NsfwS3AccessKey is { Length: > 0 } key ? new BasicAWSCredentials(key, storage.NsfwS3SecretKey) : null;
+        IAmazonS3 s3 = credentials is null ? new AmazonS3Client(s3Config) : new AmazonS3Client(credentials, s3Config);
 
         var blobContainer = storage switch
         {
@@ -139,9 +141,20 @@ public static class DependencyInjection
         services.AddSingleton(chat);
         services.AddHttpClient<IChatModelProvider, OpenAiCompatibleChatProvider>();
 
-        // GPU provider (ADR-0004) and platform adapters (ADR-0007) arrive in Phases 2–4; until then
-        // image generation and publishing stay on mocks / export mode even in Real mode.
-        services.AddSingleton<IImageGenerationProvider, MockImageGenerationProvider>();
+        // GPU provider (ADR-0004, ADR-0011). "Mock" keeps generation fake while storage is real.
+        var gpu = configuration.GetSection(GpuOptions.SectionName).Get<GpuOptions>() ?? new GpuOptions();
+        if (string.Equals(gpu.Provider, "SageMaker", StringComparison.OrdinalIgnoreCase))
+        {
+            var region = Amazon.RegionEndpoint.GetBySystemName(gpu.Region);
+            IAmazonSageMakerRuntime runtime = credentials is null ? new AmazonSageMakerRuntimeClient(region) : new AmazonSageMakerRuntimeClient(credentials, region);
+            services.AddSingleton<IImageGenerationProvider>(new SageMakerImageProvider(runtime, s3, storage.NsfwS3Bucket, gpu));
+        }
+        else
+        {
+            services.AddSingleton<IImageGenerationProvider, MockImageGenerationProvider>();
+        }
+
+        // Platform adapters (ADR-0007) arrive in Phases 3–4; until then publishing stays on mocks / export mode.
         foreach (var platform in Enum.GetValues<Platform>())
         {
             services.AddSingleton<IPlatformAdapter>(sp => new MockPlatformAdapter(platform, sp.GetRequiredService<ILogger<MockPlatformAdapter>>()));

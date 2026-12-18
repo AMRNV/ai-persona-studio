@@ -2,7 +2,7 @@
 
 A single-operator engine for running several fictional, adult, AI-generated creator personas. It covers consistent image generation, scheduling and publishing, and in-character fan messaging with fan-wellbeing protections built in.
 
-**Status:** Phase 2 (characters and images) built against mock providers; the real GPU worker is still open (see [`workflows/README.md`](workflows/README.md)). See [`docs/PRD.md`](docs/PRD.md) for the product requirements and [`docs/adr`](docs/adr) for the decisions.
+**Status:** Phase 2 (characters and images) built. The GPU worker (`gpu/`, [ADR-0011](docs/adr/0011-gpu-worker-on-sagemaker-async.md)) is built but not yet deployed: it waits on a SageMaker GPU quota and AWS's written terms answer (see [`infra/aws/README.md`](infra/aws/README.md)). See [`docs/PRD.md`](docs/PRD.md) for the product requirements and [`docs/adr`](docs/adr) for the decisions.
 
 ## Design philosophy: ethics by construction
 
@@ -31,7 +31,8 @@ tests/
   PersonaStudio.Application.Tests  Generation pipeline end to end on mocks, prompt builder, wizard, migration check
   PersonaStudio.ArchitectureTests
 workflows/                      Versioned ComfyUI workflows and the GPU job contract
-infra/                          Bicep for Azure (see infra/README.md)
+gpu/                            GPU worker container: ComfyUI + classifiers (SageMaker async)
+infra/                          Bicep for Azure, CloudFormation for the AWS GPU worker (see infra/README.md)
 docs/                           PRD, research findings, ADRs
 ```
 

@@ -1,0 +1,29 @@
+# Persona Studio GPU worker: ComfyUI + safety classifiers behind the SageMaker async contract (ADR-0011).
+# Build from the repository root: docker build -f gpu/Dockerfile -t persona-studio-gpu .
+# Models are not baked in: they're pulled from the private models bucket at start-up / on first use.
+FROM python:3.12-slim
+
+ARG COMFYUI_VERSION=v0.49.2
+
+# ComfyUI pinned to a release tag (source tarball, no git needed). torch from PyPI ships its own CUDA
+# runtime; constraints.txt pins it to the CUDA version the SageMaker host driver supports.
+RUN python -c "import io, tarfile, urllib.request; tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen('https://codeload.github.com/comfyanonymous/ComfyUI/tar.gz/refs/tags/${COMFYUI_VERSION}').read())).extractall('/opt', filter='data')" \
+ && mv /opt/ComfyUI-* /opt/ComfyUI
+
+COPY gpu/constraints.txt gpu/requirements.txt /opt/gpu/
+RUN pip install --no-cache-dir -c /opt/gpu/constraints.txt -r /opt/ComfyUI/requirements.txt -r /opt/gpu/requirements.txt
+
+COPY workflows/ /opt/workflows/
+COPY gpu/worker/ /opt/gpu/worker/
+
+ENV COMFY_DIR=/opt/ComfyUI \
+    WORKFLOWS_DIR=/opt/workflows \
+    CLASSIFIERS_DIR=/opt/classifiers \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
+WORKDIR /opt/gpu
+EXPOSE 8080
+# SageMaker starts the container with the argument "serve"; it's ignored.
+ENTRYPOINT ["python", "-m", "worker.server"]

@@ -1,0 +1,4 @@
+# torch builds for CUDA 13.0, matching the SageMaker GPU host image al2023-ami-sagemaker-inference-gpu-4-1
+# (NVIDIA driver 580). PyPI torch 2.15+ needs CUDA 13.2, which that driver doesn't cover. Change together.
+torch==2.14.1
+torchvision==0.29.1

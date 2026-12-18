@@ -41,6 +41,10 @@ Each `ImageOutputTarget` has a presigned **NSFW** upload URL (S3) and, only for 
 - Blank or smaller than 512 px → auto-rejected.
 - Storage keys the engine didn't hand out are ignored.
 
-## Not done yet
+## How the GPU worker runs a workflow
 
-The GPU container itself (ComfyUI + models + classifiers) and the SageMaker async provider are Phase 0 spike work that waits on AWS's written terms answer and a GPU quota (findings §9). Until then `Providers:Mode` = `Real` still uses the mock GPU provider.
+The worker (`gpu/worker/`, [ADR-0011](../docs/adr/0011-gpu-worker-on-sagemaker-async.md)) fills every `{{name}}` placeholder from the job. A placeholder that is a whole value becomes a number when it looks like one; one inside a longer string is substituted as text. Unused LoRA slots are removed from the graph and their consumers rewired, so a strength of 0 never loads a file. Node 9 is `SaveImage` with prefix `{{run_id}}`: the worker reads the images back through ComfyUI's `/history` and `/view`.
+
+On the wire the job is snake_case JSON (`SageMakerImageProvider`); the result is `{"run_id", "outputs": [...]}` with one entry per image, in the camelCase fields above. `gpu/tests/fixtures/result.json` is the shared example both test suites check, so a change on one side fails the other's tests.
+
+Model files: `checkpoints/<base_model>.safetensors` and `loras/<key>.safetensors` in the GPU models bucket, copied to the container on first use.

@@ -1,0 +1,17 @@
+{
+  "run_id": "0f8fad5bd9cb469fa16570867728950e",
+  "outputs": [
+    {
+      "index": 0,
+      "storedInNsfwStore": false,
+      "storageKey": "generated/a/b/00-sfw.png",
+      "classifiedRating": "sfw",
+      "ratingUncertain": false,
+      "faceDetected": true,
+      "faceAgeEstimates": [31.5],
+      "width": 832,
+      "height": 1216,
+      "looksBlank": false
+    }
+  ]
+}

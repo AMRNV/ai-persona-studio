@@ -1,0 +1,47 @@
+"""One job end to end: build the workflow, generate, classify, upload, report."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .classify import Inspector
+from .comfy import ComfyClient
+from .job import Job, JobError, build_prompt, load_workflow, parse_job
+from .models import ModelCache
+from .upload import choose, put, tag_ai_generated
+
+
+class Handler:
+    def __init__(self, workflows: Path, comfy: ComfyClient, models: ModelCache, inspector: Inspector, http):
+        self._workflows, self._comfy, self._models, self._inspector, self._http = workflows, comfy, models, inspector, http
+
+    def handle(self, raw: bytes) -> dict:
+        job = parse_job(raw)
+        self._models.ensure("checkpoints", job.base_model)
+        for lora in job.loras:
+            self._models.ensure("loras", lora)
+
+        prompt = build_prompt(load_workflow(self._workflows, job.workflow), job)
+        images = self._comfy.run(prompt)
+        if len(images) != len(job.outputs):
+            raise JobError(f"Workflow produced {len(images)} images; the job expected {len(job.outputs)}.")
+
+        return {"run_id": job.run_id, "outputs": [self._one(job, i, png) for i, png in enumerate(images)]}
+
+    def _one(self, job: Job, index: int, png: bytes) -> dict:
+        target = next(t for t in job.outputs if t.index == index)
+        report = self._inspector.inspect(png)  # before upload: decides the store (PRD §13.3)
+        destination = choose(target, report)
+        put(self._http, destination, tag_ai_generated(png))
+        return {
+            "index": index,
+            "storedInNsfwStore": destination.nsfw_store,
+            "storageKey": destination.key,
+            "classifiedRating": report.classified_rating,
+            "ratingUncertain": report.rating_uncertain,
+            "faceDetected": report.face_detected,
+            "faceAgeEstimates": report.face_age_estimates,
+            "width": report.width,
+            "height": report.height,
+            "looksBlank": report.looks_blank,
+        }

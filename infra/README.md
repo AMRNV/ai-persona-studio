@@ -38,8 +38,10 @@ aws s3api put-bucket-encryption --bucket $B --server-side-encryption-configurati
 
 ```bash
 aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled
-aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configuration '{"Rules":[{"ID":"expire-old-versions","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":30},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}'
+aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configuration '{"Rules":[{"ID":"expire-old-versions","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":30},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}},{"ID":"expire-gpu-jobs","Status":"Enabled","Filter":{"Prefix":"sagemaker/"},"Expiration":{"Days":7}}]}'
 ```
+
+`expire-gpu-jobs` clears GPU job inputs and results (`sagemaker/`) after 7 days; the engine has read them long before. The GPU worker is in [`aws/README.md`](aws/README.md).
 
 **App credentials.** The app gets its own IAM user limited to this bucket (PRD §13.3): never the admin user used to create it. Policy:
 

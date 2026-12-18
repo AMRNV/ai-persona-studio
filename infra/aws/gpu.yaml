@@ -1,0 +1,226 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Persona Studio GPU worker on SageMaker asynchronous inference (ADR-0004, ADR-0011). Deploy twice:
+  first with ImageUri empty (models bucket, image repository, role), then with the pushed image URI
+  (endpoint that scales to zero, and the app user's permission to invoke it).
+
+Parameters:
+  NsfwBucketName:
+    Type: String
+    Default: persona-studio-nsfw-c0fa5407
+    Description: Existing private NSFW bucket. Job payloads and results go under sagemaker/ in it.
+  AppUserName:
+    Type: String
+    Default: persona-studio-app
+    Description: Existing IAM user the app runs as (bucket-scoped). Gets permission to invoke the endpoint.
+  ImageUri:
+    Type: String
+    Default: ""
+    Description: GPU worker image in this stack's repository, e.g. <account>.dkr.ecr.ca-central-1.amazonaws.com/persona-studio-gpu:<tag>. Empty on the first deploy.
+  InstanceType:
+    Type: String
+    Default: ml.g5.xlarge
+    Description: Needs a SageMaker quota for "<type> for endpoint usage" (new accounts start at 0).
+  MaxInstances:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 4
+
+Conditions:
+  HasImage: !Not [!Equals [!Ref ImageUri, ""]]
+
+Resources:
+  ModelsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+            BucketKeyEnabled: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  Repository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: persona-studio-gpu
+      ImageScanningConfiguration: { ScanOnPush: true }
+      ImageTagMutability: IMMUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 5","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: sagemaker.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: persona-gpu
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !GetAtt Repository.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/*
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+              # Models: read only.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt ModelsBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${ModelsBucket.Arn}/*
+              # Jobs: read the payload, write the result. Images go up through presigned URLs, not this role.
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${NsfwBucketName}/sagemaker/in/*
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${NsfwBucketName}/sagemaker/out/*
+                  - !Sub arn:${AWS::Partition}:s3:::${NsfwBucketName}/sagemaker/failures/*
+
+  Model:
+    Type: AWS::SageMaker::Model
+    Condition: HasImage
+    Properties:
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      PrimaryContainer:
+        Image: !Ref ImageUri
+        Environment:
+          MODELS_BUCKET: !Ref ModelsBucket
+          AWS_DEFAULT_REGION: !Ref AWS::Region
+
+  EndpointConfig:
+    Type: AWS::SageMaker::EndpointConfig
+    Condition: HasImage
+    Properties:
+      ProductionVariants:
+        - VariantName: AllTraffic
+          ModelName: !GetAtt Model.ModelName
+          InstanceType: !Ref InstanceType
+          InitialInstanceCount: 1
+          # NVIDIA driver 580 / CUDA 13.0: matches torch in gpu/constraints.txt.
+          InferenceAmiVersion: al2023-ami-sagemaker-inference-gpu-4-1
+          # First start downloads the base model and classifiers from S3.
+          ContainerStartupHealthCheckTimeoutInSeconds: 1800
+      AsyncInferenceConfig:
+        ClientConfig:
+          MaxConcurrentInvocationsPerInstance: 1
+        OutputConfig:
+          S3OutputPath: !Sub s3://${NsfwBucketName}/sagemaker/out/
+          S3FailurePath: !Sub s3://${NsfwBucketName}/sagemaker/failures/
+
+  Endpoint:
+    Type: AWS::SageMaker::Endpoint
+    Condition: HasImage
+    Properties:
+      EndpointName: persona-studio-gpu
+      EndpointConfigName: !GetAtt EndpointConfig.EndpointConfigName
+
+  # Scale to zero when idle; wake when a job arrives (SageMaker async autoscaling).
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Condition: HasImage
+    Properties:
+      ServiceNamespace: sagemaker
+      ResourceId: !Sub endpoint/${Endpoint.EndpointName}/variant/AllTraffic
+      ScalableDimension: sagemaker:variant:DesiredInstanceCount
+      MinCapacity: 0
+      MaxCapacity: !Ref MaxInstances
+
+  BacklogPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: HasImage
+    Properties:
+      PolicyName: backlog-per-instance
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        TargetValue: 4
+        ScaleInCooldown: 900
+        ScaleOutCooldown: 300
+        CustomizedMetricSpecification:
+          MetricName: ApproximateBacklogSizePerInstance
+          Namespace: AWS/SageMaker
+          Dimensions:
+            - Name: EndpointName
+              Value: !GetAtt Endpoint.EndpointName
+          Statistic: Average
+
+  WakeFromZeroPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: HasImage
+    Properties:
+      PolicyName: wake-from-zero
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref ScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ChangeInCapacity
+        Cooldown: 300
+        MetricAggregationType: Average
+        StepAdjustments:
+          - MetricIntervalLowerBound: 0
+            ScalingAdjustment: 1
+
+  WakeFromZeroAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasImage
+    Properties:
+      AlarmDescription: Jobs are waiting and no GPU instance is running.
+      Namespace: AWS/SageMaker
+      MetricName: HasBacklogWithoutCapacity
+      Dimensions:
+        - Name: EndpointName
+          Value: !GetAtt Endpoint.EndpointName
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: missing
+      AlarmActions: [!Ref WakeFromZeroPolicy]
+
+  AppInvokePolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasImage
+    Properties:
+      PolicyName: persona-gpu-invoke
+      Users: [!Ref AppUserName]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sagemaker:InvokeEndpointAsync
+            Resource: !Sub arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/${Endpoint.EndpointName}
+
+Outputs:
+  ModelsBucket:
+    Value: !Ref ModelsBucket
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  EndpointName:
+    Condition: HasImage
+    Value: !GetAtt Endpoint.EndpointName

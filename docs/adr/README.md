@@ -10,3 +10,4 @@
 - [0008: Ethics by construction — policy enforced by types](0008-ethics-by-construction.md)
 - [0009: Authentication — ASP.NET Core Identity with mandatory TOTP 2-factor login](0009-authentication.md)
 - [0010: Generation pipeline and the four image safety layers](0010-generation-pipeline-and-safety-layers.md)
+- [0011: GPU worker — one ComfyUI container on SageMaker async, with classifiers in the job](0011-gpu-worker-on-sagemaker-async.md)
