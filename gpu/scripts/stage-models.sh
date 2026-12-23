@@ -23,8 +23,9 @@ else
 fi
 
 # NSFW classifier: Falconsai/nsfw_image_detection, Apache-2.0.
-hf download Falconsai/nsfw_image_detection --local-dir "$WORK/nsfw" --exclude "*.msgpack" --exclude "*.h5" --exclude "*.ot"
-[[ -f "$WORK/nsfw/config.json" && ( -f "$WORK/nsfw/model.safetensors" || -f "$WORK/nsfw/pytorch_model.bin" ) ]] || { echo "NSFW classifier download incomplete." >&2; exit 1; }
+# Only the files transformers loads: the repo also holds training state and a YOLO model (about 1 GB).
+hf download Falconsai/nsfw_image_detection config.json preprocessor_config.json model.safetensors --local-dir "$WORK/nsfw"
+[[ -f "$WORK/nsfw/config.json" && -f "$WORK/nsfw/model.safetensors" ]] || { echo "NSFW classifier download incomplete." >&2; exit 1; }
 aws s3 sync "$WORK/nsfw" "s3://$BUCKET/classifiers/nsfw/" --exclude ".cache/*"
 
 # Face detector: OpenCV YuNet, MIT (opencv_zoo).
