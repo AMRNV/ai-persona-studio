@@ -13,7 +13,7 @@
 2. **Stage the models** (CloudShell is fine: it has the AWS CLI and enough bandwidth):
 
    ```bash
-   BUCKET=<ModelsBucket> ./gpu/scripts/stage-models.sh
+   ./gpu/scripts/stage-models.sh <ModelsBucket>
    ```
 
    This copies SDXL base, the NSFW classifier and the YuNet face detector. Set `AGE_MODEL=<hugging face repo>` once an age model with a usable licence is chosen. **Without an age model every image with a face is blocked** (safety layer 3 fails closed), so only faceless images get through until then.
