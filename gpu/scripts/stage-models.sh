@@ -9,8 +9,9 @@ set -euo pipefail
 BUCKET="${1:?usage: stage-models.sh <models-bucket>}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-python3 -m pip install --quiet --user "huggingface_hub>=0.34"
-export PATH="$HOME/.local/bin:$PATH"
+python3 -m venv "$WORK/venv"
+"$WORK/venv/bin/pip" install --quiet --disable-pip-version-check "huggingface_hub>=0.34"
+export PATH="$WORK/venv/bin:$PATH"
 
 # Base model: SDXL 1.0 base, CreativeML Open RAIL++-M.
 curl -fsSL https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors \
