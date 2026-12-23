@@ -22,10 +22,10 @@
    ```bash
    REPO=<RepositoryUri>; TAG=$(git rev-parse --short HEAD)
    aws ecr get-login-password --region ca-central-1 | docker login --username AWS --password-stdin ${REPO%%/*}
-   docker build --provenance=false --sbom=false -f gpu/Dockerfile -t $REPO:$TAG . && docker push $REPO:$TAG
+   docker buildx build --provenance=false --sbom=false -f gpu/Dockerfile --output type=image,name=$REPO:$TAG,oci-mediatypes=false,push=true .
    ```
 
-   Tags are immutable: each push needs a new tag. `--provenance=false` keeps the image a single manifest; SageMaker can reject an image index.
+   Tags are immutable: each push needs a new tag. SageMaker accepts only a single Docker-format manifest: `--provenance=false --sbom=false` stops buildx wrapping the image in an index, and `oci-mediatypes=false` stops it writing OCI media types (otherwise CloudFormation fails with "Unsupported manifest media type").
 4. **Update the stack** with `ImageUri=<RepositoryUri>:<tag>`. This creates the model, the endpoint (one instance at first; the first start takes up to 30 minutes) and the app user's permission to invoke it.
 5. **Point the app at it:** `Gpu__Provider=SageMaker`, `Gpu__EndpointName=persona-studio-gpu` (app settings, not secrets). The app reuses its S3 keys for the job files under `sagemaker/` in the NSFW bucket.
 6. **Test** one SFW run from the Generate page. Logs are in CloudWatch under `/aws/sagemaker/Endpoints/persona-studio-gpu`.
