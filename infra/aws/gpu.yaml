@@ -93,6 +93,11 @@ Resources:
                 Action: s3:GetObject
                 Resource: !Sub ${ModelsBucket.Arn}/*
               # Jobs: read the payload, write the result. Images go up through presigned URLs, not this role.
+              # SageMaker refuses to create the endpoint unless the role can list the output bucket. Lists key
+              # names only (opaque ids); no read outside sagemaker/in/.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::${NsfwBucketName}
               - Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub arn:${AWS::Partition}:s3:::${NsfwBucketName}/sagemaker/in/*
