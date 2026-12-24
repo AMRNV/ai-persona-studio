@@ -30,6 +30,10 @@
 5. **Point the app at it:** `Gpu__Provider=SageMaker`, `Gpu__EndpointName=persona-studio-gpu` (app settings, not secrets). The app reuses its S3 keys for the job files under `sagemaker/` in the NSFW bucket.
 6. **Test** one SFW run from the Generate page. Logs are in CloudWatch under `/aws/sagemaker/Endpoints/persona-studio-gpu`.
 
+## Out of GPU capacity
+
+`InsufficientInstanceCapacity` means AWS has no free machines of that type in the region right now; the endpoint waits up to 30 minutes for one, then the stack update fails and rolls back. Retry later, or update the stack with another `InstanceType` (each needs its own quota): `ml.g6.xlarge` (L4) is cheaper and usually easier to get than `ml.g5.xlarge`.
+
 ## Cost and scaling
 
 `ml.g5.xlarge` bills per second while an instance runs. The endpoint wakes on the first job (a few minutes from zero) and scales back to zero after about 15 idle minutes. Raise `MaxInstances` only after raising the quota. To stop all GPU cost at once, set the scalable target's max to 0 or delete the endpoint (update the stack with `ImageUri` empty); the bucket and repository are kept.

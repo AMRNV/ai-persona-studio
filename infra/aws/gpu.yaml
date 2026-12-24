@@ -20,7 +20,10 @@ Parameters:
   InstanceType:
     Type: String
     Default: ml.g5.xlarge
-    Description: Needs a SageMaker quota for "<type> for endpoint usage" (new accounts start at 0).
+    # All 24 GB+ GPUs that run SDXL and suit the endpoint's driver image. Switch when AWS is out of capacity
+    # for one (InsufficientInstanceCapacity); each needs its own "<type> for endpoint usage" quota.
+    AllowedValues: [ml.g5.xlarge, ml.g6.xlarge, ml.g5.2xlarge, ml.g6e.xlarge]
+    Description: "ml.g5.xlarge (A10G) or ml.g6.xlarge (L4, cheaper, a bit slower); ml.g5.2xlarge and ml.g6e.xlarge cost more."
   MaxInstances:
     Type: Number
     Default: 1
@@ -127,6 +130,8 @@ Resources:
           ModelName: !GetAtt Model.ModelName
           InstanceType: !Ref InstanceType
           InitialInstanceCount: 1
+          # Wait for GPU capacity instead of failing at once when the region is short.
+          VariantInstanceProvisionTimeoutInSeconds: 1800
           # NVIDIA driver 580 / CUDA 13.0: matches torch in gpu/constraints.txt.
           InferenceAmiVersion: al2023-ami-sagemaker-inference-gpu-4-1
           # First start downloads the base model and classifiers from S3.
