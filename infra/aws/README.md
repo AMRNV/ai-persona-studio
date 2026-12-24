@@ -32,7 +32,7 @@
 
 ## Out of GPU capacity
 
-`InsufficientInstanceCapacity` means AWS has no free machines of that type in the region right now; the endpoint waits up to 30 minutes for one, then the stack update fails and rolls back. Retry later, or update the stack with another `InstanceType` (each needs its own quota): `ml.g6.xlarge` (L4) is cheaper and usually easier to get than `ml.g5.xlarge`.
+`InsufficientInstanceCapacity` means AWS has no free machines of that type in the region right now; the endpoint waits up to 30 minutes for one, then the stack update fails and rolls back. Retry later, or update the stack with another `InstanceType` (each needs its own quota): `ml.g6.xlarge` (L4) is cheaper than `ml.g5.xlarge` and draws on a separate pool of machines.
 
 ## Cost and scaling
 
