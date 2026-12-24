@@ -25,7 +25,7 @@ Phase 2 runs on a mock GPU. ADR-0004 picked SageMaker asynchronous inference as 
 
 Rating: P(nsfw) < 0.15 is certain SFW, > 0.85 certain NSFW, anything between is "uncertain" and is treated as NSFW. Age: bucket classifiers can't tell 22 from 28, so the estimate is the expected age across buckets, forced down to 16 whenever 15% or more of the probability sits in buckets ending below 20. The engine blocks anything under 25.
 
-**Scaling.** Min 0, max 1 instance (`ml.g5.xlarge`, 24 GB). A CloudWatch alarm on `HasBacklogWithoutCapacity` wakes the endpoint; target tracking on backlog per instance scales it back to zero after about 15 idle minutes. The infrastructure is `infra/aws/gpu.yaml`.
+**Scaling.** Min 0, max 1 instance: `ml.g5.xlarge` (24 GB), falling back to `ml.g6.xlarge` then `ml.g6e.xlarge` when AWS is out of capacity (instance pools). A CloudWatch alarm on `HasBacklogWithoutCapacity` wakes the endpoint; target tracking on backlog per instance scales it back to zero after about 15 idle minutes. The infrastructure is `infra/aws/gpu.yaml`.
 
 ## Consequences
 - Cold start per batch: instance start plus the first model download (minutes). Batching per character per week (ADR-0004) keeps this to a few starts a month.

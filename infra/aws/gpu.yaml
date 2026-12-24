@@ -24,6 +24,11 @@ Parameters:
     # for one (InsufficientInstanceCapacity); each needs its own "<type> for endpoint usage" quota.
     AllowedValues: [ml.g5.xlarge, ml.g6.xlarge, ml.g5.2xlarge, ml.g6e.xlarge]
     Description: "ml.g5.xlarge (A10G) or ml.g6.xlarge (L4, cheaper, a bit slower); ml.g5.2xlarge and ml.g6e.xlarge cost more."
+  CapacityFallback:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "true: try ml.g5.xlarge, then ml.g6.xlarge, then ml.g6e.xlarge, whichever AWS has free (InstanceType is ignored). false: InstanceType only."
   MaxInstances:
     Type: Number
     Default: 1
@@ -32,6 +37,7 @@ Parameters:
 
 Conditions:
   HasImage: !Not [!Equals [!Ref ImageUri, ""]]
+  UseFallback: !Equals [!Ref CapacityFallback, "true"]
 
 Resources:
   ModelsBucket:
@@ -128,9 +134,18 @@ Resources:
       ProductionVariants:
         - VariantName: AllTraffic
           ModelName: !GetAtt Model.ModelName
-          InstanceType: !Ref InstanceType
+          # Capacity-aware fallback: when AWS is out of one GPU type, the next pool is tried, both at the first
+          # start and on every wake from zero. Never more than one instance, so mixed types don't skew scaling.
+          # Each type needs its own "<type> for endpoint usage" quota.
+          InstanceType: !If [UseFallback, !Ref AWS::NoValue, !Ref InstanceType]
+          InstancePools: !If
+            - UseFallback
+            - - { InstanceType: ml.g5.xlarge, Priority: 1 }
+              - { InstanceType: ml.g6.xlarge, Priority: 2 }
+              - { InstanceType: ml.g6e.xlarge, Priority: 3 }
+            - !Ref AWS::NoValue
           InitialInstanceCount: 1
-          # Wait for GPU capacity instead of failing at once when the region is short.
+          # How long to wait for GPU capacity (moving through the pools) before failing.
           VariantInstanceProvisionTimeoutInSeconds: 1800
           # NVIDIA driver 580 / CUDA 13.0: matches torch in gpu/constraints.txt.
           InferenceAmiVersion: al2023-ami-sagemaker-inference-gpu-4-1
