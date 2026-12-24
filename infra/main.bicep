@@ -33,6 +33,9 @@ param registryServer string = ''
 @description('Registry username; the password is read from the Key Vault secret "registry-password".')
 param registryUsername string = ''
 
+@description('SageMaker async endpoint of the GPU worker (infra/aws/gpu.yaml); empty keeps the mock GPU.')
+param gpuEndpointName string = 'persona-studio-gpu'
+
 var suffix = uniqueString(resourceGroup().id)
 var tags = { app: 'persona-studio' }
 
@@ -234,7 +237,12 @@ var sqlConnectionString = 'Server=tcp:${sql.properties.fullyQualifiedDomainName}
 
 // Non-secret settings only. Secrets (S3 keys, LLM keys, Meta app secret, operator password) are read
 // by the app itself from Key Vault, as names like "Storage--NsfwS3SecretKey".
-var sharedEnv = [
+var gpuEnv = empty(gpuEndpointName) ? [] : [
+  { name: 'Gpu__Provider', value: 'SageMaker' }
+  { name: 'Gpu__EndpointName', value: gpuEndpointName }
+  { name: 'Gpu__Region', value: 'ca-central-1' }
+]
+var sharedEnv = concat(gpuEnv, [
   { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
   { name: 'KeyVault__Uri', value: vault.properties.vaultUri }
   { name: 'ConnectionStrings__PersonaStudio', value: sqlConnectionString }
@@ -242,7 +250,7 @@ var sharedEnv = [
   { name: 'Storage__SfwBlobServiceUri', value: storage.properties.primaryEndpoints.blob }
   { name: 'Storage__NsfwS3Region', value: 'ca-central-1' }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
-]
+])
 
 var registries = empty(registryServer) ? [] : [
   {

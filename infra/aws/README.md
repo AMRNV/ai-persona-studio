@@ -27,7 +27,7 @@
 
    Tags are immutable: each push needs a new tag. SageMaker accepts only a single Docker-format manifest: `--provenance=false --sbom=false` stops buildx wrapping the image in an index, and `oci-mediatypes=false` stops it writing OCI media types (otherwise CloudFormation fails with "Unsupported manifest media type").
 4. **Update the stack** with `ImageUri=<RepositoryUri>:<tag>`. This creates the model, the endpoint (one instance at first; the first start takes up to 30 minutes) and the app user's permission to invoke it.
-5. **Point the app at it:** `Gpu__Provider=SageMaker`, `Gpu__EndpointName=persona-studio-gpu` (app settings, not secrets). The app reuses its S3 keys for the job files under `sagemaker/` in the NSFW bucket.
+5. **Point the app at it.** `infra/main.bicep` sets `Gpu__Provider=SageMaker` and `Gpu__EndpointName` on both container apps from the `gpuEndpointName` parameter (default `persona-studio-gpu`; empty keeps the mock), so redeploy the Azure template. For a local run, set those two settings yourself. The app reuses its S3 keys for the job files under `sagemaker/` in the NSFW bucket; its IAM policy needs `s3:ListBucket` on that bucket (a missing result file must read as "not found", not "access denied"). Register `sdxl-base-1.0` on the Models page if it isn't there (only demo mode seeds it).
 6. **Test** one SFW run from the Generate page. Logs are in CloudWatch under `/aws/sagemaker/Endpoints/persona-studio-gpu`.
 
 ## Out of GPU capacity
