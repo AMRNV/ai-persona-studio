@@ -2,7 +2,7 @@
 
 A single-operator engine for running several fictional, adult, AI-generated creator personas. It covers consistent image generation, scheduling and publishing, and in-character fan messaging with fan-wellbeing protections built in.
 
-**Status:** Phase 2 (characters and images) built. The GPU worker (`gpu/`, [ADR-0011](docs/adr/0011-gpu-worker-on-sagemaker-async.md)) is built but not yet deployed: it waits on a SageMaker GPU quota and AWS's written terms answer (see [`infra/aws/README.md`](infra/aws/README.md)). See [`docs/PRD.md`](docs/PRD.md) for the product requirements and [`docs/adr`](docs/adr) for the decisions.
+**Status:** Phase 2 (characters and images) built. The GPU worker (`gpu/`, [ADR-0011](docs/adr/0011-gpu-worker-on-sagemaker-async.md)) is live on SageMaker; the Azure side is not deployed yet. How it fits together: [`docs/architecture/index.html`](docs/architecture/index.html). See [`docs/PRD.md`](docs/PRD.md) for the product requirements and [`docs/adr`](docs/adr) for the decisions.
 
 ## Design philosophy: ethics by construction
 

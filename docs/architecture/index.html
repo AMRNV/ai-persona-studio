@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Persona Studio works</title>
+<meta name="claude:search" content="Architecture diagram of Persona Studio: a web console and worker on Azure, NSFW storage and a GPU image worker on AWS, and the path one image takes through four safety checks to a human approval queue. A system map with labelled arrows and a numbered pipeline, like an engineering plate.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e8ee);--soft:light-dark(#5a6070,#9aa1b2);--line:light-dark(#d5d8e0,#2c323d);--az:light-dark(#0b4f8a,#6fb0ee);--aws:light-dark(#c1121f,#ff6b74);--fill:light-dark(#f4f6f9,#171b22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:600;margin:0 0 12px}
+h2{font-size:26px;line-height:1.15;font-weight:600;margin:48px 0 8px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:18px;color:var(--soft)}
+figure{margin:24px 0 0}
+figcaption{color:var(--soft);font-size:14px;margin-top:8px;max-width:80ch}
+svg{width:100%;height:auto;display:block}
+.wide{overflow-x:auto}.wide svg{min-width:820px}
+svg text{fill:currentColor;font-family:Literata,Georgia,serif}
+.box{fill:var(--fill);stroke:var(--line);stroke-width:1.5}
+.az{stroke:var(--az)}.aws{stroke:var(--aws)}
+.frame{fill:none;stroke-width:2}
+.dash{stroke-dasharray:7 6}
+.t{font-size:14px;font-weight:600}.s{font-size:12px;fill:var(--soft)!important}
+.ta{fill:var(--az)!important}.tw{fill:var(--aws)!important}
+.ar{stroke:currentColor;stroke-width:1.4;fill:none}
+.lab{font-size:11.5px}
+.status{display:flex;flex-wrap:wrap;gap:12px 28px;margin:20px 0 0;padding:0;list-style:none;font-size:15px}
+.status b{display:inline-block;width:28px;height:0;border-top:3px solid;vertical-align:middle;margin-right:8px}
+ol.steps{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:10px;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 14px;padding:14px 16px;background:var(--fill);border-left:4px solid var(--line)}
+ol.steps li::before{content:counter(s);grid-row:span 2;font-size:26px;font-weight:600;line-height:1;color:var(--soft)}
+ol.steps li.safe{border-left-color:var(--aws)}
+ol.steps li.safe::before{color:var(--aws)}
+ol.steps li.you{border-left-color:var(--az)}
+ol.steps li.you::before{color:var(--az)}
+.steps h3{margin:0;font-size:17px;font-weight:600}
+.steps p{margin:0;font-size:15px;color:var(--soft)}
+.where{font-size:13px;color:var(--soft)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.grid div{border-top:3px solid var(--line);padding-top:10px}
+.grid h3{margin:0 0 4px;font-size:17px}
+.grid p{font-size:15px;color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+<h1>How Persona Studio works</h1>
+<p class="lede">You plan and approve in a web console on Azure. Images are made on a GPU in AWS that scales to zero, and every image passes automated safety checks before you ever see it. Explicit bytes and text never touch Azure.</p>
+<ul class="status" aria-label="What is running today">
+<li><b style="border-color:var(--aws)"></b>AWS side: live (GPU tested 2026-12-24)</li>
+<li><b style="border-color:var(--az);border-top-style:dashed"></b>Azure side: built, not deployed yet</li>
+<li><b style="border-color:var(--soft);border-top-style:dotted"></b>Platforms: Phase 3–4, mocked for now</li>
+</ul>
+
+<figure>
+<div class="wide">
+<svg viewBox="0 0 1000 560" role="img" aria-label="System map: the operator uses a web console on Azure; a worker on Azure sends image jobs to a GPU endpoint on AWS, which writes SFW images to Azure Blob and everything else to an S3 bucket.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+
+<!-- outside -->
+<rect class="box" x="10" y="90" width="150" height="70" rx="6"/>
+<text class="t" x="85" y="120" text-anchor="middle">You</text>
+<text class="s" x="85" y="140" text-anchor="middle">browser or phone</text>
+
+<rect class="box" x="10" y="250" width="150" height="80" rx="6"/>
+<text class="t" x="85" y="278" text-anchor="middle">Chat LLM</text>
+<text class="s" x="85" y="297" text-anchor="middle">OpenAI-compatible</text>
+<text class="s" x="85" y="314" text-anchor="middle">API</text>
+
+<rect class="box dash" x="10" y="420" width="150" height="80" rx="6"/>
+<text class="t" x="85" y="450" text-anchor="middle">Platforms</text>
+<text class="s" x="85" y="469" text-anchor="middle">Instagram and others</text>
+<text class="s" x="85" y="486" text-anchor="middle">mocked until Phase 3</text>
+
+<!-- Azure -->
+<rect class="frame az dash" x="200" y="30" width="380" height="510" rx="10"/>
+<text class="t ta" x="216" y="56">Azure · Canada Central</text>
+<text class="s" x="216" y="74">Container Apps, managed identity</text>
+
+<rect class="box az" x="220" y="100" width="160" height="80" rx="6"/>
+<text class="t" x="300" y="130" text-anchor="middle">Web console</text>
+<text class="s" x="300" y="149" text-anchor="middle">Blazor, sign-in +</text>
+<text class="s" x="300" y="165" text-anchor="middle">authenticator</text>
+
+<rect class="box az" x="400" y="100" width="160" height="80" rx="6"/>
+<text class="t" x="480" y="130" text-anchor="middle">Worker</text>
+<text class="s" x="480" y="149" text-anchor="middle">generation pipeline,</text>
+<text class="s" x="480" y="165" text-anchor="middle">every 20 s</text>
+
+<rect class="box az" x="220" y="270" width="160" height="66" rx="6"/>
+<text class="t" x="300" y="298" text-anchor="middle">Azure SQL</text>
+<text class="s" x="300" y="317" text-anchor="middle">characters, plans, audit</text>
+
+<rect class="box az" x="400" y="270" width="160" height="66" rx="6"/>
+<text class="t" x="480" y="298" text-anchor="middle">Key Vault</text>
+<text class="s" x="480" y="317" text-anchor="middle">S3 + LLM keys</text>
+
+<rect class="box az" x="220" y="420" width="160" height="66" rx="6"/>
+<text class="t" x="300" y="448" text-anchor="middle">App Insights</text>
+<text class="s" x="300" y="467" text-anchor="middle">logs and metrics</text>
+
+<rect class="box az" x="400" y="420" width="160" height="66" rx="6"/>
+<text class="t" x="480" y="448" text-anchor="middle">Blob storage</text>
+<text class="s" x="480" y="467" text-anchor="middle">SFW images only</text>
+
+<!-- AWS -->
+<rect class="frame aws" x="680" y="30" width="310" height="510" rx="10"/>
+<text class="t tw" x="696" y="56">AWS · ca-central-1</text>
+<text class="s" x="696" y="74">private, encrypted, versioned</text>
+
+<rect class="box aws" x="700" y="100" width="270" height="96" rx="6"/>
+<text class="t" x="835" y="126" text-anchor="middle">S3 NSFW bucket</text>
+<text class="s" x="835" y="145" text-anchor="middle">NSFW + uncertain images,</text>
+<text class="s" x="835" y="162" text-anchor="middle">explicit prompts, GPU job files</text>
+<text class="s" x="835" y="179" text-anchor="middle">(job files deleted after 7 days)</text>
+
+<rect class="box aws" x="700" y="250" width="270" height="112" rx="6"/>
+<text class="t" x="835" y="276" text-anchor="middle">SageMaker async endpoint</text>
+<text class="s" x="835" y="295" text-anchor="middle">ComfyUI + SDXL,</text>
+<text class="s" x="835" y="312" text-anchor="middle">NSFW, face + age checks</text>
+<text class="s" x="835" y="329" text-anchor="middle">g5 → g6 → g6e fallback</text>
+<text class="s" x="835" y="346" text-anchor="middle">0 GPUs when idle</text>
+
+<rect class="box aws" x="700" y="420" width="125" height="66" rx="6"/>
+<text class="t" x="762" y="448" text-anchor="middle">Models bucket</text>
+<text class="s" x="762" y="467" text-anchor="middle">SDXL, classifiers</text>
+
+<rect class="box aws" x="845" y="420" width="125" height="66" rx="6"/>
+<text class="t" x="907" y="448" text-anchor="middle">ECR</text>
+<text class="s" x="907" y="467" text-anchor="middle">container image</text>
+
+<!-- arrows -->
+<line class="ar" x1="160" y1="132" x2="218" y2="132" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="lab" x="180" y="122" text-anchor="middle">HTTPS</text>
+
+<line class="ar" x1="160" y1="290" x2="198" y2="290" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="lab" x="85" y="350" text-anchor="middle">wizard drafts, layer-2</text>
+<text class="lab" x="85" y="364" text-anchor="middle">review, captions</text>
+
+<line class="ar dash" x1="160" y1="460" x2="198" y2="460" marker-start="url(#a)"/>
+<text class="lab" x="85" y="520" text-anchor="middle">publishing, later</text>
+
+<line class="ar" x1="300" y1="180" x2="300" y2="268" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="lab" x="292" y="222" text-anchor="end">plans,</text>
+<text class="lab" x="292" y="236" text-anchor="end">approvals</text>
+<line class="ar" x1="440" y1="180" x2="352" y2="268" marker-end="url(#a)" marker-start="url(#a)"/>
+<line class="ar" x1="510" y1="180" x2="510" y2="268" marker-end="url(#a)"/>
+<text class="lab" x="516" y="230">secrets</text>
+
+<line class="ar" x1="560" y1="122" x2="698" y2="122" marker-end="url(#a)"/>
+<text class="lab" x="630" y="114" text-anchor="middle">job in</text>
+<line class="ar" x1="698" y1="152" x2="560" y2="152" marker-end="url(#a)"/>
+<text class="lab" x="630" y="166" text-anchor="middle">result out</text>
+
+<polyline class="ar" points="560,172 655,172 655,290 698,290" marker-end="url(#a)"/>
+<text class="lab" x="649" y="236" text-anchor="end">invoke</text>
+
+<line class="ar" x1="835" y1="250" x2="835" y2="198" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="lab" x="842" y="221">reads job, writes</text>
+<text class="lab" x="842" y="235">result + images</text>
+
+<polyline class="ar" points="698,340 600,340 600,452 562,452" marker-end="url(#a)"/>
+<text class="lab" x="606" y="392">certain</text>
+<text class="lab" x="606" y="406">SFW only</text>
+
+<line class="ar" x1="762" y1="420" x2="762" y2="364" marker-end="url(#a)"/>
+<text class="lab" x="768" y="397">models</text>
+<line class="ar" x1="907" y1="420" x2="907" y2="364" marker-end="url(#a)"/>
+<text class="lab" x="913" y="397">image</text>
+</svg>
+</div>
+<figcaption>The GPU uploads each image straight to storage through short-lived upload links: certain-SFW images to Azure Blob, everything else (NSFW, or anything the classifier isn't sure about) to S3. The worker never handles explicit bytes; it only reads the GPU's result file.</figcaption>
+</figure>
+
+<h2>The path one image takes</h2>
+<p>Red steps are automated safety checks. Each fails closed: if a check can't answer, the image is blocked rather than let through.</p>
+<ol class="steps">
+<li><h3>You plan a content item</h3><p>From a recipe, for a character and date. <span class="where">Web console → Azure SQL</span></p></li>
+<li><h3>Worker builds the prompt</h3><p>From the character's canon appearance for that date, visibility rules, outfit and location. Adult-age wording and youth negatives are always added and can't be turned off. <span class="where">Worker</span></p></li>
+<li class="safe"><h3>Layer 1: term filter</h3><p>Banned terms in the prompt, niche text or recipe stop the item at once. Blocked prompts are kept only as a hash and a redacted excerpt.</p></li>
+<li class="safe"><h3>Layer 2: semantic review</h3><p>The chat LLM labels what the prompt means. Any flagged label, no answer or a garbled answer blocks it. Every model and LoRA is also checked against the licence registry.</p></li>
+<li><h3>Job goes to the GPU</h3><p>The worker writes a job file to S3 with upload links (S3 always, Blob only for SFW items) and invokes the endpoint. If no GPU is running, one starts in a few minutes. <span class="where">Worker → S3 → SageMaker</span></p></li>
+<li class="safe"><h3>GPU generates and classifies, before uploading</h3><p>NSFW classifier, face detector and age estimate run on every image. Certain-SFW goes to Blob; anything else goes to S3. The file is tagged as AI-generated. <span class="where">SageMaker</span></p></li>
+<li class="safe"><h3>Layer 3: image gate</h3><p>Any face estimated under 25, or a face with no age estimate, is blocked for good. NSFW found in the SFW store is deleted at once. Broken face rules, blank or tiny images are auto-rejected. <span class="where">Worker</span></p></li>
+<li class="you"><h3>You approve or reject</h3><p>In the phone-friendly approval queue: tag it, write the caption, or regenerate with notes. Approved images go to the library. <span class="where">Web console</span></p></li>
+<li><h3>Publish</h3><p>Instagram and other platforms arrive in Phases 3–4; until then, export by hand.</p></li>
+</ol>
+
+<h2>Rules built into the structure</h2>
+<div class="grid">
+<div><h3>Only the safety code decides</h3><p>Blocking, flagging and NSFW rating can only be called from the Safety assembly. Architecture tests fail the build if anything else tries (ADR-0008).</p></div>
+<div><h3>Explicit content stays off Azure</h3><p>NSFW images, explicit prompts and niche vocabulary live in the S3 bucket. Azure holds only references to them (ADR-0003).</p></div>
+<div><h3>Layer 4: references</h3><p>A reference image is either an approved engine image or a synthetic upload with the exact attestation text. Nothing else can be used to train a character's LoRA.</p></div>
+<div><h3>Pay only when generating</h3><p>The GPU endpoint scales to zero after about 15 idle minutes. The first job after that waits a few minutes for a machine.</p></div>
+</div>
+</main>
+</body>
+</html>
