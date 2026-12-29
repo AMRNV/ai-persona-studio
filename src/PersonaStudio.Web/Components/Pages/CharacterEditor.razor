@@ -65,12 +65,12 @@
             <div class="col-12"><label class="form-label">Short bio</label><input class="form-control" @bind="fBio" /></div>
             <div class="col-12"><label class="form-label">Backstory</label><textarea class="form-control" rows="3" @bind="fBackstory"></textarea></div>
             <div class="col-md-6"><label class="form-label">Home city</label><input class="form-control" @bind="fCity" /></div>
-            <div class="col-md-6"><label class="form-label">Interests</label><input class="form-control" @bind="fInterests" /></div>
-            <div class="col-12"><label class="form-label">Persona limits</label><input class="form-control" @bind="fLimits" /></div>
+            <div class="col-md-6"><label class="form-label">Interests (one per line)</label><textarea class="form-control" rows="3" @bind="fInterests"></textarea></div>
+            <div class="col-12"><label class="form-label">Persona limits (one per line)</label><textarea class="form-control" rows="3" @bind="fLimits"></textarea></div>
             <div class="col-12"><label class="form-label">Example lines (one per line)</label><textarea class="form-control" rows="2" @bind="fLines"></textarea></div>
             <div class="col-md-4"><label class="form-label">Words used</label><input class="form-control" @bind="fUsed" /></div>
             <div class="col-md-4"><label class="form-label">Words never used</label><input class="form-control" @bind="fNever" /></div>
-            <div class="col-md-4"><label class="form-label">Typing quirks</label><input class="form-control" @bind="fQuirks" /></div>
+            <div class="col-md-4"><label class="form-label">Typing quirks (one per line)</label><textarea class="form-control" rows="3" @bind="fQuirks"></textarea></div>
             <div class="col-12"><label class="form-label">Personality (trait: 0–10, one per line)</label><textarea class="form-control" rows="3" @bind="fPersonality"></textarea></div>
             <div class="col-12"><button class="btn btn-primary" @onclick="SaveProfileAsync">Save profile</button></div>
         </div>
@@ -132,7 +132,7 @@
         {
             <div class="ps-card row g-2">
                 <div class="col-12"><label class="form-label">Description</label><textarea class="form-control" rows="2" @bind="aDescription"></textarea></div>
-                <div class="col-12"><label class="form-label">Fixed traits</label><input class="form-control" @bind="aFixed" /></div>
+                <div class="col-12"><label class="form-label">Fixed traits (one per line)</label><textarea class="form-control" rows="3" @bind="aFixed"></textarea></div>
                 <div class="col-12"><label class="form-label">Mutable traits (trait: value, value — one per line)</label><textarea class="form-control" rows="3" @bind="aMutable"></textarea></div>
                 <div class="col-md-6">
                     <label class="form-label">Base model</label>
@@ -438,12 +438,12 @@
         var c = character!;
         (fName, fAge, fZone, fPersona) = (c.DisplayName, c.CanonAge, c.TimeZoneId, c.PersonaMode);
         (fOccupation, fBio, fBackstory, fCity) = (c.Occupation, c.ShortBio, c.Backstory, c.HomeCity);
-        fInterests = Ui.Join(c.Interests);
-        fLimits = Ui.Join(c.PersonaLimits);
+        fInterests = Ui.JoinLines(c.Interests);
+        fLimits = Ui.JoinLines(c.PersonaLimits);
         fLines = Ui.JoinLines(c.Voice.ExampleLines);
         fUsed = Ui.Join(c.Voice.WordsUsed);
         fNever = Ui.Join(c.Voice.WordsNever);
-        fQuirks = Ui.Join(c.Voice.TypingQuirks);
+        fQuirks = Ui.JoinLines(c.Voice.TypingQuirks);
         fPersonality = string.Join("\n", c.Personality.Select(kv => $"{kv.Key}: {kv.Value}"));
     }
 
@@ -455,7 +455,7 @@
         }
 
         aDescription = v.Description;
-        aFixed = Ui.Join(v.FixedTraits);
+        aFixed = Ui.JoinLines(v.FixedTraits);
         aMutable = string.Join("\n", v.MutableTraitRules.Select(kv => $"{kv.Key}: {Ui.Join(kv.Value)}"));
         aBaseModel = v.BaseModelKey ?? string.Empty;
         aLoras = Ui.Join(v.LoraIds);
@@ -484,8 +484,8 @@
     private Task SaveProfileAsync() => MutateAsync((c, _) =>
     {
         c.UpdateIdentity(fName, fAge, fZone, fPersona);
-        c.UpdateProfile(fBio, fBackstory, fOccupation, fCity, Ui.Split(fInterests), Ui.Split(fLimits));
-        c.UpdateVoice(new VoiceProfile { ExampleLines = Ui.Lines(fLines), WordsUsed = Ui.Split(fUsed), WordsNever = Ui.Split(fNever), TypingQuirks = Ui.Split(fQuirks) });
+        c.UpdateProfile(fBio, fBackstory, fOccupation, fCity, Ui.Lines(fInterests), Ui.Lines(fLimits));
+        c.UpdateVoice(new VoiceProfile { ExampleLines = Ui.Lines(fLines), WordsUsed = Ui.Split(fUsed), WordsNever = Ui.Split(fNever), TypingQuirks = Ui.Lines(fQuirks) });
         foreach (var line in Ui.Lines(fPersonality))
         {
             var parts = line.Split(':', 2, StringSplitOptions.TrimEntries);
@@ -556,7 +556,7 @@
     {
         var v = c.AppearanceVersions.First(x => x.Id == versionId);
         v.SetDescription(aDescription);
-        v.SetFixedTraits(Ui.Split(aFixed));
+        v.SetFixedTraits(Ui.Lines(aFixed));
         foreach (var trait in v.MutableTraitRules.Keys.ToList())
         {
             v.AllowMutableValues(trait);

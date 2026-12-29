@@ -46,15 +46,15 @@
             <div class="col-12"><label class="form-label">Short bio</label><input class="form-control" @bind="draft.ShortBio" /></div>
             <div class="col-12"><label class="form-label">Backstory</label><textarea class="form-control" rows="3" @bind="draft.Backstory"></textarea></div>
             <div class="col-md-6"><label class="form-label">Home city (fictional or vague)</label><input class="form-control" @bind="draft.HomeCity" /></div>
-            <div class="col-md-6"><label class="form-label">Interests</label><input class="form-control" @bind="interests" /></div>
-            <div class="col-12"><label class="form-label">Persona limits (topics she never touches)</label><input class="form-control" @bind="limits" /></div>
+            <div class="col-md-6"><label class="form-label">Interests (one per line)</label><textarea class="form-control" rows="3" @bind="interests"></textarea></div>
+            <div class="col-12"><label class="form-label">Persona limits (topics she never touches) (one per line)</label><textarea class="form-control" rows="3" @bind="limits"></textarea></div>
             <div class="col-12"><label class="form-label">Voice: example lines (one per line)</label><textarea class="form-control" rows="2" @bind="exampleLines"></textarea></div>
             <div class="col-md-4"><label class="form-label">Words she uses</label><input class="form-control" @bind="wordsUsed" /></div>
             <div class="col-md-4"><label class="form-label">Words she never uses</label><input class="form-control" @bind="wordsNever" /></div>
-            <div class="col-md-4"><label class="form-label">Typing quirks</label><input class="form-control" @bind="quirks" /></div>
+            <div class="col-md-4"><label class="form-label">Typing quirks (one per line)</label><textarea class="form-control" rows="3" @bind="quirks"></textarea></div>
             <div class="col-12"><label class="form-label">Appearance</label><textarea class="form-control" rows="2" @bind="draft.AppearanceDescription"></textarea></div>
-            <div class="col-12"><label class="form-label">Fixed traits</label><input class="form-control" @bind="fixedTraits" /></div>
-            <div class="col-12"><label class="form-label">Growth-nudge themes</label><input class="form-control" @bind="themes" /></div>
+            <div class="col-12"><label class="form-label">Fixed traits (one per line)</label><textarea class="form-control" rows="3" @bind="fixedTraits"></textarea></div>
+            <div class="col-12"><label class="form-label">Growth-nudge themes (one per line)</label><textarea class="form-control" rows="3" @bind="themes"></textarea></div>
         </div>
 
         <h2 class="h6 mt-3">Archetype dimensions</h2>
@@ -104,14 +104,14 @@
             if (result.Draft is { } d)
             {
                 draft = d;
-                interests = Ui.Join(d.Interests);
-                limits = Ui.Join(d.PersonaLimits);
+                interests = Ui.JoinLines(d.Interests);
+                limits = Ui.JoinLines(d.PersonaLimits);
                 exampleLines = Ui.JoinLines(d.Voice.ExampleLines);
                 wordsUsed = Ui.Join(d.Voice.WordsUsed);
                 wordsNever = Ui.Join(d.Voice.WordsNever);
-                quirks = Ui.Join(d.Voice.TypingQuirks);
-                fixedTraits = Ui.Join(d.FixedTraits);
-                themes = Ui.Join(d.WellbeingThemes);
+                quirks = Ui.JoinLines(d.Voice.TypingQuirks);
+                fixedTraits = Ui.JoinLines(d.FixedTraits);
+                themes = Ui.JoinLines(d.WellbeingThemes);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
@@ -139,11 +139,11 @@
     private async Task CreateAsync()
     {
         var d = draft!;
-        d.Interests = Ui.Split(interests);
-        d.PersonaLimits = Ui.Split(limits);
-        d.Voice = new VoiceProfile { ExampleLines = Ui.Lines(exampleLines), WordsUsed = Ui.Split(wordsUsed), WordsNever = Ui.Split(wordsNever), TypingQuirks = Ui.Split(quirks) };
-        d.FixedTraits = Ui.Split(fixedTraits);
-        d.WellbeingThemes = Ui.Split(themes);
+        d.Interests = Ui.Lines(interests);
+        d.PersonaLimits = Ui.Lines(limits);
+        d.Voice = new VoiceProfile { ExampleLines = Ui.Lines(exampleLines), WordsUsed = Ui.Split(wordsUsed), WordsNever = Ui.Split(wordsNever), TypingQuirks = Ui.Lines(quirks) };
+        d.FixedTraits = Ui.Lines(fixedTraits);
+        d.WellbeingThemes = Ui.Lines(themes);
 
         problems = [.. Wizard.Validate(d)];
         if (problems.Count > 0)
