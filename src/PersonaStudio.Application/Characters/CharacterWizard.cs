@@ -73,7 +73,9 @@ public sealed class CharacterWizard(IChatModelProvider chat, WellbeingPolicyEngi
         "invention: never a real or famous person, never a lookalike, never an existing fictional character. " +
         "Canon age is 21 or older and the character must look at least 25. Never describe youthful or childlike " +
         "features. Keep the profile SFW. Each character, in her own voice, encourages fans toward real-world " +
-        "self-improvement. Answer with one JSON object only, no prose, with these fields: displayName, canonAge, " +
+        "self-improvement. personaLimits are this character's own limits only: don't restate these global rules " +
+        "(adult, original, not a real person or existing character, visibility of her face) anywhere in the profile, " +
+        "because the engine enforces them and the safety check flags the words they use. Answer with one JSON object only, no prose, with these fields: displayName, canonAge, " +
         "timeZoneId (IANA), personaMode (Supportive|Teasing|Domme|Shy|Bratty|Nurturing), shortBio, backstory, " +
         "occupation, homeCity (fictional or vague), interests [], personaLimits [], voice {exampleLines [], " +
         "wordsUsed [], wordsNever [], typingQuirks []}, personality {warmth, dominance, playfulness, sarcasm, " +
