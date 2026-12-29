@@ -286,7 +286,7 @@ var chatEnv = [
   { name: 'ChatModels__Roles__SafetyClassifier__Model', value: safetyModel }
   { name: 'ChatModels__Roles__SafetyClassifier__MaxTokens', value: '300' }
   { name: 'ChatModels__Roles__Drafting__Model', value: draftingModel }
-  { name: 'ChatModels__Roles__Drafting__MaxTokens', value: '2048' }
+  { name: 'ChatModels__Roles__Drafting__MaxTokens', value: '4096' }
 ]
 var sharedEnv = concat(gpuEnv, chatEnv, [
   { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }

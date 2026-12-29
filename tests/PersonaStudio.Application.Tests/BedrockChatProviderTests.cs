@@ -9,7 +9,7 @@ public sealed class BedrockChatProviderTests
 {
     private ConverseRequest? _sent;
 
-    private BedrockChatProvider Provider(string replyText, string model = "test.model-v1")
+    private BedrockChatProvider Provider(string replyText, string model = "test.model-v1", string stopReason = "end_turn")
     {
         var bedrock = Fake.Create<IAmazonBedrockRuntime>(new()
         {
@@ -19,7 +19,7 @@ public sealed class BedrockChatProviderTests
                 return Task.FromResult(new ConverseResponse
                 {
                     Output = new ConverseOutput { Message = new Message { Role = ConversationRole.Assistant, Content = [new ContentBlock { Text = replyText }] } },
-                    StopReason = StopReason.End_turn,
+                    StopReason = new StopReason(stopReason),
                 });
             },
         });
@@ -75,6 +75,16 @@ public sealed class BedrockChatProviderTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             provider.CompleteAsync(ChatModelRole.Drafting, [new ChatTurn("user", "x")], CancellationToken.None));
         Assert.Contains("don't have access", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("max_tokens", "cut off")]
+    [InlineData("content_filtered", "refused")]
+    public async Task Truncated_or_filtered_replies_throw_with_the_reason(string stopReason, string expected)
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Provider("{\"partial\":", stopReason: stopReason).CompleteAsync(ChatModelRole.SafetyClassifier, [new ChatTurn("user", "x")], CancellationToken.None));
+        Assert.Contains(expected, ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

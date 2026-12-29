@@ -39,6 +39,16 @@ public sealed class BedrockChatProvider(IAmazonBedrockRuntime bedrock, ChatModel
             throw new InvalidOperationException($"Bedrock refused the request for {endpoint.Model}: {ex.ErrorCode} {ex.Message}", ex);
         }
 
+        if (response.StopReason == StopReason.Max_tokens)
+        {
+            throw new InvalidOperationException($"The reply from {endpoint.Model} was cut off at {endpoint.MaxTokens} tokens. Raise MaxTokens for this role.");
+        }
+
+        if (response.StopReason == StopReason.Content_filtered || response.StopReason == StopReason.Guardrail_intervened)
+        {
+            throw new InvalidOperationException($"{endpoint.Model} refused the request (its content filter). Use a model without one for this role.");
+        }
+
         var text = string.Concat(response.Output?.Message?.Content?.Select(c => c.Text ?? string.Empty) ?? []);
         return text.Length > 0 ? text : throw new InvalidOperationException($"Chat model returned no text (stop reason {response.StopReason}).");
     }
