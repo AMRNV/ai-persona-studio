@@ -181,7 +181,8 @@ resource queueRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 // ---------- Azure SQL (free offer, Entra-only auth) ----------
 
 resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
-  name: '${prefix}-sql-${suffix}'
+  // A server's name can't move regions; a SQL-only region gets its own name.
+  name: sqlLocation == location ? '${prefix}-sql-${suffix}' : '${prefix}-sql-${sqlLocation}-${suffix}'
   location: sqlLocation
   tags: tags
   properties: {
