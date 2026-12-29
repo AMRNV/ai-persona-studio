@@ -26,7 +26,8 @@ jobs:
           path: "**/TestResults/*.trx"
 
   # Builds the app images; on a push (not a pull request) also uploads them to GitHub's container registry,
-  # tagged with the commit, for Azure Container Apps to pull (infra/README.md).
+  # tagged with the commit, for Azure Container Apps to pull (infra/README.md). The source label links each
+  # package to this repository, which the repository-scoped token needs to create it.
   containers:
     runs-on: ubuntu-latest
     needs: build-test
@@ -38,8 +39,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: echo "REGISTRY=${REGISTRY,,}" >> "$GITHUB_ENV"
-      - run: docker build -f src/PersonaStudio.Web/Dockerfile -t $REGISTRY/persona-studio-web:${{ github.sha }} .
-      - run: docker build -f src/PersonaStudio.Worker/Dockerfile -t $REGISTRY/persona-studio-worker:${{ github.sha }} .
+      - run: docker build -f src/PersonaStudio.Web/Dockerfile --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t $REGISTRY/persona-studio-web:${{ github.sha }} .
+      - run: docker build -f src/PersonaStudio.Worker/Dockerfile --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t $REGISTRY/persona-studio-worker:${{ github.sha }} .
       - if: github.event_name == 'push'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
