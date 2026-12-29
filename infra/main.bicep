@@ -40,10 +40,10 @@ param registryUsername string = ''
 param gpuEndpointName string = 'persona-studio-gpu'
 
 @description('Bedrock model for safety layer 2 (ADR-0006). Use a model that runs in ca-central-1 or a "ca." inference profile, so prompts stay in Canada. Switch to ca.anthropic.claude-haiku-5-5 once the account has Anthropic access.')
-param safetyModel string = 'meta.llama3-70b-instruct-v1:0'
+param safetyModel string = 'ca.amazon.nova-lite-v1:0'
 
 @description('Bedrock model for drafting characters in the wizard. Switch to ca.anthropic.claude-sonnet-5-5 once the account has Anthropic access.')
-param draftingModel string = 'meta.llama3-70b-instruct-v1:0'
+param draftingModel string = 'ca.amazon.nova-lite-v1:0'
 
 var suffix = uniqueString(resourceGroup().id)
 var tags = { app: 'persona-studio' }
