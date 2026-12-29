@@ -53,6 +53,16 @@ public sealed class PromptBuilderTests
     }
 
     [Fact]
+    public void Framing_and_scene_come_before_the_appearance_and_content_focus_is_left_out()
+    {
+        var june = June();
+        june.SetDimension(ArchetypeDimension.Create("Focus", "", ["full body", "feet"]), "full body");
+        var spec = Build(june);
+        Assert.StartsWith("25 year old adult woman, waist-up, drinking coffee by a window, auburn hair", spec.Positive, StringComparison.Ordinal);
+        Assert.DoesNotContain("full body", spec.Positive, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Appearance_traits_marks_and_models_come_from_the_version_on_the_date()
     {
         var spec = Build(June());

@@ -40,6 +40,16 @@ public sealed class RequireTwoFactorMiddleware(RequestDelegate next)
             && !OpenPrefixes.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase))
             && !Path.HasExtension(path.Value))
         {
+            // 2FA already set up but this session skipped the code (e.g. an older session): sign it out and ask
+            // for the code. Otherwise the operator has yet to set up the authenticator.
+            var users = context.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+            if (await users.GetUserAsync(user) is { TwoFactorEnabled: true })
+            {
+                await context.RequestServices.GetRequiredService<SignInManager<ApplicationUser>>().SignOutAsync();
+                context.Response.Redirect("/Account/Login?ReturnUrl=" + Uri.EscapeDataString(path.Value ?? "/"));
+                return;
+            }
+
             context.Response.Redirect("/Account/Manage/TwoFactorAuthentication?setupRequired=true");
             return;
         }

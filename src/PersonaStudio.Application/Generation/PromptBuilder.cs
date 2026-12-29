@@ -66,7 +66,9 @@ public static class PromptBuilder
 
     public static readonly IReadOnlyList<string> SfwNegatives = ["nude", "nudity", "nipples", "genitals", "explicit", "nsfw"];
 
-    private static readonly string[] NonVisualDimensions = ["age band", "persona", "explicitness"];
+    // "focus" is the content focus (e.g. "full body", "feet"): it steers recipes and niches, and as literal prompt
+    // words it overrides the recipe's framing.
+    private static readonly string[] NonVisualDimensions = ["age band", "persona", "explicitness", "focus"];
 
     public static PromptSpec Build(PromptInputs input, Random random)
     {
@@ -77,6 +79,21 @@ public static class PromptBuilder
         var positive = new List<string> { AgeTerm(character) };
         var negative = new List<string>(QualityNegatives);
         negative.AddRange(AgeSafetyNegatives);
+
+        // SDXL weights the start of the prompt most: framing and scene come before the (long) appearance, or a
+        // close-up recipe turns into a full-body portrait.
+        Add(positive, input.Recipe.Framing);
+        Add(positive, input.SceneTemplate);
+        Add(positive, input.OperatorNotes);
+        if (input.Outfit is { } outfit)
+        {
+            Add(positive, $"wearing {outfit.Description}");
+        }
+
+        if (input.Location is { } location)
+        {
+            Add(positive, $"in {location.Description}");
+        }
 
         Add(positive, appearance.Description);
         positive.AddRange(appearance.FixedTraits);
@@ -108,18 +125,6 @@ public static class PromptBuilder
             }
         }
 
-        if (input.Outfit is { } outfit)
-        {
-            Add(positive, $"wearing {outfit.Description}");
-        }
-
-        if (input.Location is { } location)
-        {
-            Add(positive, $"in {location.Description}");
-        }
-
-        Add(positive, input.SceneTemplate);
-        Add(positive, input.Recipe.Framing);
 
         if (input.Platform is { } platform)
         {
@@ -165,8 +170,6 @@ public static class PromptBuilder
         {
             negative.AddRange(SfwNegatives);
         }
-
-        Add(positive, input.OperatorNotes);
 
         return new PromptSpec(
             Join(positive),
