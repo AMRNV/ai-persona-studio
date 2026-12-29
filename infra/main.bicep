@@ -48,6 +48,7 @@ var roles = {
   queueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   keyVaultSecretsOfficer: 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
+  keyVaultCryptoServiceEncryptionUser: 'e147488a-f6f5-4113-8e2d-b22465e65bf6'
 }
 
 // ---------- Monitoring ----------
@@ -146,6 +147,34 @@ resource sfwContainer 'Microsoft.Storage/storageAccounts/blobServices/containers
   parent: blobService
   name: 'sfw-media'
   properties: { publicAccess: 'None' }
+}
+
+// ASP.NET Core data-protection keys (sign-in cookies, anti-forgery), wrapped by the Key Vault key below, so
+// sign-ins survive restarts and scale to zero.
+resource keysContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'dataprotection'
+  properties: { publicAccess: 'None' }
+}
+
+resource dataProtectionKey 'Microsoft.KeyVault/vaults/keys@2023-07-01' = {
+  parent: vault
+  name: 'dataprotection'
+  properties: {
+    kty: 'RSA'
+    keySize: 2048
+    keyOps: ['wrapKey', 'unwrapKey']
+  }
+}
+
+resource dataProtectionKeyRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: dataProtectionKey
+  name: guid(dataProtectionKey.id, identity.id, roles.keyVaultCryptoServiceEncryptionUser)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultCryptoServiceEncryptionUser)
+    principalId: identity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
 }
 
 resource queueService 'Microsoft.Storage/storageAccounts/queueServices@2023-05-01' = {
@@ -302,6 +331,8 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
           env: concat(sharedEnv, [
             { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
             { name: 'Database__MigrateOnStartup', value: 'true' }
+            { name: 'DataProtection__BlobUri', value: '${storage.properties.primaryEndpoints.blob}${keysContainer.name}/keys.xml' }
+            { name: 'DataProtection__KeyUri', value: dataProtectionKey.properties.keyUri }
           ])
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 }, periodSeconds: 30 }
@@ -312,7 +343,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
       scale: { minReplicas: 0, maxReplicas: 1 }
     }
   }
-  dependsOn: [vaultAppRead, blobRole]
+  dependsOn: [vaultAppRead, blobRole, dataProtectionKeyRole]
 }
 
 resource worker 'Microsoft.App/containerApps@2024-03-01' = {

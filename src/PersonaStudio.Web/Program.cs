@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Azure.Identity;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -16,6 +17,18 @@ var builder = WebApplication.CreateBuilder(args);
 if (builder.Configuration["KeyVault:Uri"] is { Length: > 0 } vaultUri)
 {
     builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), new DefaultAzureCredential());
+}
+
+// Sign-in cookies and anti-forgery tokens are protected with keys that must survive restarts and scale to
+// zero: in Azure they live in a blob, wrapped by a Key Vault key. Locally the default key folder is fine.
+if (builder.Configuration["DataProtection:BlobUri"] is { Length: > 0 } keysBlob
+    && builder.Configuration["DataProtection:KeyUri"] is { Length: > 0 } wrappingKey)
+{
+    var credential = new DefaultAzureCredential();
+    builder.Services.AddDataProtection()
+        .SetApplicationName("persona-studio")
+        .PersistKeysToAzureBlobStorage(new Uri(keysBlob), credential)
+        .ProtectKeysWithAzureKeyVault(new Uri(wrappingKey), credential);
 }
 
 builder.Services.AddRazorComponents()

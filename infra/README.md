@@ -8,7 +8,7 @@
 | `persona-worker` | Background jobs: the generation pipeline, file purge and standing refresh |
 | Azure SQL, free offer | Serverless GP_S_Gen5_2, auto-pauses when the free allowance runs out, so it never bills past it. Entra-only authentication |
 | Storage account | `sfw-media` container (private, user-delegation SAS) and the `generation-jobs` queue. Shared keys are disabled |
-| Key Vault | All secrets (RBAC, purge protection) |
+| Key Vault | All secrets (RBAC, purge protection), and the `dataprotection` key that wraps the sign-in cookie keys (stored in the `dataprotection` blob container) |
 | User-assigned managed identity | The apps reach SQL, Storage and Key Vault without stored credentials |
 | Log Analytics + Application Insights | Logs and telemetry |
 
