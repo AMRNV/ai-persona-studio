@@ -39,6 +39,12 @@ param registryUsername string = ''
 @description('SageMaker async endpoint of the GPU worker (infra/aws/gpu.yaml); empty keeps the mock GPU.')
 param gpuEndpointName string = 'persona-studio-gpu'
 
+@description('Bedrock model for safety layer 2 (ADR-0006). A "ca." inference profile keeps prompts in Canada.')
+param safetyModel string = 'ca.anthropic.claude-haiku-5-5'
+
+@description('Bedrock model for drafting characters in the wizard.')
+param draftingModel string = 'ca.anthropic.claude-sonnet-5-5'
+
 var suffix = uniqueString(resourceGroup().id)
 var tags = { app: 'persona-studio' }
 
@@ -274,7 +280,15 @@ var gpuEnv = empty(gpuEndpointName) ? [] : [
   { name: 'Gpu__EndpointName', value: gpuEndpointName }
   { name: 'Gpu__Region', value: 'ca-central-1' }
 ]
-var sharedEnv = concat(gpuEnv, [
+var chatEnv = [
+  { name: 'ChatModels__Provider', value: 'Bedrock' }
+  { name: 'ChatModels__Region', value: 'ca-central-1' }
+  { name: 'ChatModels__Roles__SafetyClassifier__Model', value: safetyModel }
+  { name: 'ChatModels__Roles__SafetyClassifier__MaxTokens', value: '300' }
+  { name: 'ChatModels__Roles__Drafting__Model', value: draftingModel }
+  { name: 'ChatModels__Roles__Drafting__MaxTokens', value: '2000' }
+]
+var sharedEnv = concat(gpuEnv, chatEnv, [
   { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
   { name: 'KeyVault__Uri', value: vault.properties.vaultUri }
   { name: 'ConnectionStrings__PersonaStudio', value: sqlConnectionString }

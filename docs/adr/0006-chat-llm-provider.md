@@ -16,3 +16,6 @@ Persona chat needs adult roleplay; mainstream lab models often refuse it, and pr
 ## Consequences
 - Switching providers is configuration, not code.
 - Costs per role are tracked in `CostEntry`.
+
+## Update 2026-12-29: Amazon Bedrock for safety review and drafting
+Safety layer 2 and the character wizard use Amazon Bedrock (`ChatModels:Provider=Bedrock`, Converse API) through the app's existing AWS IAM user: no extra account or key, and prompts stay with the rest of the explicit content in AWS, never on Azure (ADR-0003). Models are `ca.` inference profiles, which route only between Canadian regions; the IAM policy (`infra/aws/gpu.yaml`) allows only Canadian regions and `ca.` profiles. Safety review: `ca.anthropic.claude-haiku-5-5`; drafting: `ca.anthropic.claude-sonnet-5-5` (Bicep parameters `safetyModel`, `draftingModel`). Persona chat (Phase 4) is still open: its model must allow adult conversation, which the Anthropic models' usage policy does not.

@@ -34,6 +34,10 @@
 
 `InsufficientInstanceCapacity` means AWS has no free machines of a type in the region right now. With `CapacityFallback=true` (the default) the endpoint tries `ml.g5.xlarge`, then `ml.g6.xlarge` (L4, cheaper, a bit slower), then `ml.g6e.xlarge` (L40S, dearer), for up to 30 minutes, at the first start and at every wake from zero. If all three are short, the stack update fails and rolls back: retry later. Each type needs its own quota. `CapacityFallback=false` uses `InstanceType` alone.
 
+## Text models (Amazon Bedrock)
+
+The same stack gives the app's IAM user permission to call Bedrock models in Canadian regions only (`AppBedrockPolicy`). The models are set in `infra/main.bicep` (`safetyModel`, `draftingModel`). Anthropic models ask for a one-time use-case form before first use: if the app's first safety review fails with an access error, open Bedrock → Model catalog → the model, and submit the form.
+
 ## Cost and scaling
 
 `ml.g5.xlarge` bills per second while an instance runs. The endpoint wakes on the first job (a few minutes from zero) and scales back to zero after about 15 idle minutes. Raise `MaxInstances` only after raising the quota. To stop all GPU cost at once, set the scalable target's max to 0 or delete the endpoint (update the stack with `ImageUri` empty); the bucket and repository are kept.

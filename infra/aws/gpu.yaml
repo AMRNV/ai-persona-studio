@@ -254,9 +254,11 @@ Resources:
         Statement:
           - Effect: Allow
             Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+            # Canadian regions only: "ca." inference profiles route between ca-central-1 and ca-west-1, so a
+            # US or global profile is refused rather than sending prompts out of Canada.
             Resource:
-              - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
-              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+              - !Sub arn:${AWS::Partition}:bedrock:ca-*::foundation-model/*
+              - !Sub arn:${AWS::Partition}:bedrock:ca-*:${AWS::AccountId}:inference-profile/ca.*
 
 Outputs:
   ModelsBucket:
