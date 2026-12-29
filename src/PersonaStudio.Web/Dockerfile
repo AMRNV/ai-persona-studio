@@ -12,7 +12,9 @@ COPY src/PersonaStudio.Web/PersonaStudio.Web.csproj src/PersonaStudio.Web/
 RUN dotnet restore src/PersonaStudio.Web/PersonaStudio.Web.csproj
 
 COPY src/ src/
-RUN dotnet publish src/PersonaStudio.Web/PersonaStudio.Web.csproj -c Release -o /app --no-restore
+# No --no-restore: newer SDKs decide on the Blazor framework assets package (blazor.web.js) from the .razor
+# files, which the csproj-only restore above can't see. Without them the console isn't interactive.
+RUN dotnet publish src/PersonaStudio.Web/PersonaStudio.Web.csproj -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app

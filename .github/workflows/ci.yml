@@ -40,6 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: echo "REGISTRY=${REGISTRY,,}" >> "$GITHUB_ENV"
       - run: docker build -f src/PersonaStudio.Web/Dockerfile --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t $REGISTRY/persona-studio-web:${{ github.sha }} .
+      - name: Web image serves the Blazor script
+        run: docker run --rm --entrypoint test $REGISTRY/persona-studio-web:${{ github.sha }} -f /app/wwwroot/_framework/blazor.web.js
       - run: docker build -f src/PersonaStudio.Worker/Dockerfile --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t $REGISTRY/persona-studio-worker:${{ github.sha }} .
       - if: github.event_name == 'push'
         run: |
