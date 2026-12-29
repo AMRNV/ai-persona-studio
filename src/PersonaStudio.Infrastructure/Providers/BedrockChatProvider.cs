@@ -1,5 +1,6 @@
 using Amazon.BedrockRuntime;
 using Amazon.BedrockRuntime.Model;
+using Amazon.Runtime;
 using PersonaStudio.Application.Abstractions;
 
 namespace PersonaStudio.Infrastructure.Providers;
@@ -26,7 +27,18 @@ public sealed class BedrockChatProvider(IAmazonBedrockRuntime bedrock, ChatModel
             InferenceConfig = new InferenceConfiguration { MaxTokens = endpoint.MaxTokens },
         };
 
-        var response = await bedrock.ConverseAsync(request, cancellationToken);
+        ConverseResponse response;
+        try
+        {
+            response = await bedrock.ConverseAsync(request, cancellationToken);
+        }
+        catch (AmazonServiceException ex)
+        {
+            // Callers treat InvalidOperationException as "model unavailable" (the wizard shows it, safety layer 2
+            // fails closed), so AWS errors such as missing model access surface with their reason.
+            throw new InvalidOperationException($"Bedrock refused the request for {endpoint.Model}: {ex.ErrorCode} {ex.Message}", ex);
+        }
+
         var text = string.Concat(response.Output?.Message?.Content?.Select(c => c.Text ?? string.Empty) ?? []);
         return text.Length > 0 ? text : throw new InvalidOperationException($"Chat model returned no text (stop reason {response.StopReason}).");
     }

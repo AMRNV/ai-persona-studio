@@ -64,6 +64,20 @@ public sealed class BedrockChatProviderTests
     }
 
     [Fact]
+    public async Task Aws_errors_become_InvalidOperationException_with_the_reason()
+    {
+        var bedrock = Fake.Create<IAmazonBedrockRuntime>(new()
+        {
+            ["ConverseAsync"] = _ => Task.FromException<ConverseResponse>(new AccessDeniedException("You don't have access to the model.") { ErrorCode = "AccessDeniedException" }),
+        });
+        var provider = new BedrockChatProvider(bedrock, new ChatModelOptions { Roles = { [ChatModelRole.Drafting] = new ChatModelEndpoint { Model = "m" } } });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.CompleteAsync(ChatModelRole.Drafting, [new ChatTurn("user", "x")], CancellationToken.None));
+        Assert.Contains("don't have access", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Unconfigured_role_throws()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
