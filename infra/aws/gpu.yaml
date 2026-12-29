@@ -35,7 +35,14 @@ Parameters:
     MinValue: 1
     MaxValue: 4
 
+  BedrockUsRouting:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Also allow "us." inference profiles (text prompts processed in US regions) until Canada-only models are available to the account.
+
 Conditions:
+  AllowUsRouting: !Equals [!Ref BedrockUsRouting, "true"]
   HasImage: !Not [!Equals [!Ref ImageUri, ""]]
   UseFallback: !Equals [!Ref CapacityFallback, "true"]
 
@@ -256,9 +263,15 @@ Resources:
             Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
             # Canadian regions only: "ca." inference profiles route between ca-central-1 and ca-west-1, so a
             # US or global profile is refused rather than sending prompts out of Canada.
-            Resource:
-              - !Sub arn:${AWS::Partition}:bedrock:ca-*::foundation-model/*
-              - !Sub arn:${AWS::Partition}:bedrock:ca-*:${AWS::AccountId}:inference-profile/ca.*
+            # With BedrockUsRouting=true, "us." profiles too (they route to US regions).
+            Resource: !If
+              - AllowUsRouting
+              - - !Sub arn:${AWS::Partition}:bedrock:ca-*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:ca-*:${AWS::AccountId}:inference-profile/ca.*
+                - !Sub arn:${AWS::Partition}:bedrock:us-*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.*
+              - - !Sub arn:${AWS::Partition}:bedrock:ca-*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:ca-*:${AWS::AccountId}:inference-profile/ca.*
 
 Outputs:
   ModelsBucket:
