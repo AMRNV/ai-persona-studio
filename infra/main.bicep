@@ -298,7 +298,11 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'web'
           image: webImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: concat(sharedEnv, [{ name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }])
+          // The web app applies EF migrations at start-up (idempotent); the worker waits for the tables.
+          env: concat(sharedEnv, [
+            { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
+            { name: 'Database__MigrateOnStartup', value: 'true' }
+          ])
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 }, periodSeconds: 30 }
           ]

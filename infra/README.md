@@ -80,7 +80,7 @@ The first deploy runs placeholder images. CI builds the real images; pass them a
    ALTER ROLE db_ddladmin  ADD MEMBER [persona-id-<suffix>]; -- only while migrations run from the app
    ```
 
-2. **Apply migrations.** Either run once with `Database__MigrateOnStartup=true`, or generate an idempotent script and run it as the admin:
+2. **Migrations** run when the web app starts (`Database__MigrateOnStartup=true` in `main.bicep`). To run them by hand instead, set it to false and generate an idempotent script and run it as the admin:
 
    ```bash
    dotnet ef migrations script --idempotent -p src/PersonaStudio.Infrastructure -s src/PersonaStudio.Web -o migrate.sql
