@@ -241,6 +241,23 @@ Resources:
             Action: sagemaker:InvokeEndpointAsync
             Resource: !Sub arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/${Endpoint.EndpointName}
 
+  # The app's text models on Amazon Bedrock (ADR-0006): safety layer 2, the character wizard, later captions and
+  # chat. Same IAM user as the NSFW bucket, so the app needs no extra key. Converse calls are authorised as
+  # InvokeModel; inference profiles route to the underlying foundation models.
+  AppBedrockPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: persona-bedrock-invoke
+      Users: [!Ref AppUserName]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+
 Outputs:
   ModelsBucket:
     Value: !Ref ModelsBucket

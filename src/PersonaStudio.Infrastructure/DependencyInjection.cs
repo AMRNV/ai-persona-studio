@@ -1,3 +1,4 @@
+using Amazon.BedrockRuntime;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.SageMakerRuntime;
@@ -139,7 +140,16 @@ public static class DependencyInjection
 
         var chat = configuration.GetSection(ChatModelOptions.SectionName).Get<ChatModelOptions>() ?? new ChatModelOptions();
         services.AddSingleton(chat);
-        services.AddHttpClient<IChatModelProvider, OpenAiCompatibleChatProvider>();
+        if (string.Equals(chat.Provider, "Bedrock", StringComparison.OrdinalIgnoreCase))
+        {
+            var chatRegion = Amazon.RegionEndpoint.GetBySystemName(chat.Region);
+            IAmazonBedrockRuntime bedrock = credentials is null ? new AmazonBedrockRuntimeClient(chatRegion) : new AmazonBedrockRuntimeClient(credentials, chatRegion);
+            services.AddSingleton<IChatModelProvider>(new BedrockChatProvider(bedrock, chat));
+        }
+        else
+        {
+            services.AddHttpClient<IChatModelProvider, OpenAiCompatibleChatProvider>();
+        }
 
         // GPU provider (ADR-0004, ADR-0011). "Mock" keeps generation fake while storage is real.
         var gpu = configuration.GetSection(GpuOptions.SectionName).Get<GpuOptions>() ?? new GpuOptions();

@@ -94,6 +94,12 @@ public sealed class ChatModelOptions
 {
     public const string SectionName = "ChatModels";
 
+    /// <summary>"OpenAiCompatible" (default) or "Bedrock" (ADR-0006).</summary>
+    public string Provider { get; set; } = "OpenAiCompatible";
+
+    /// <summary>AWS region for Bedrock.</summary>
+    public string Region { get; set; } = "ca-central-1";
+
     public Dictionary<ChatModelRole, ChatModelEndpoint> Roles { get; set; } = [];
 }
 
@@ -103,8 +109,11 @@ public sealed class ChatModelEndpoint
 
     public string Model { get; set; } = string.Empty;
 
-    /// <summary>Loaded from Key Vault / user-secrets, never committed.</summary>
+    /// <summary>Loaded from Key Vault / user-secrets, never committed. Not used with Bedrock.</summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>Cap on the reply length.</summary>
+    public int MaxTokens { get; set; } = 1024;
 }
 
 /// <summary>Any OpenAI-compatible chat-completions endpoint: OpenRouter, vLLM, … (ADR-0006).</summary>
