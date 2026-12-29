@@ -282,6 +282,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
+      activeRevisionsMode: 'Single' // required for sticky sessions
       ingress: {
         external: true
         targetPort: 8080
