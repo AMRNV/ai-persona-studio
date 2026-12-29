@@ -11,6 +11,9 @@ targetScope = 'resourceGroup'
 @description('Azure region. Canada Central keeps data in Canada.')
 param location string = resourceGroup().location
 
+@description('Region for Azure SQL only. New subscriptions are sometimes refused SQL servers in Canada Central ("RegionDoesNotAllowProvisioning"); canadaeast keeps data in Canada.')
+param sqlLocation string = location
+
 @description('Short prefix for resource names.')
 @maxLength(10)
 param prefix string = 'persona'
@@ -179,7 +182,7 @@ resource queueRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
   name: '${prefix}-sql-${suffix}'
-  location: location
+  location: sqlLocation
   tags: tags
   properties: {
     minimalTlsVersion: '1.2'
@@ -204,7 +207,7 @@ resource sqlAllowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' 
 resource database 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
   parent: sql
   name: 'PersonaStudio'
-  location: location
+  location: sqlLocation
   tags: tags
   sku: { name: 'GP_S_Gen5_2', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2 }
   properties: {
