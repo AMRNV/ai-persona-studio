@@ -70,7 +70,7 @@ public sealed class SageMakerProviderTests
         var provider = Provider();
         var jobId = await provider.SubmitAsync(Job(), CancellationToken.None);
 
-        var payload = JsonDocument.Parse(_objects["sagemaker/in/0f8fad5bd9cb469fa16570867728950e.json"]).RootElement;
+        var payload = JsonElement.Parse(_objects["sagemaker/in/0f8fad5bd9cb469fa16570867728950e.json"]);
         Assert.Equal("0f8fad5bd9cb469fa16570867728950e", payload.GetProperty("run_id").GetString());
         Assert.Equal("sdxl-character-v1", payload.GetProperty("workflow").GetString());
         Assert.Equal("sfw", payload.GetProperty("target_rating").GetString());
@@ -90,9 +90,9 @@ public sealed class SageMakerProviderTests
     public async Task Nsfw_jobs_carry_no_sfw_target()
     {
         await Provider().SubmitAsync(Job(ContentRating.Nsfw), CancellationToken.None);
-        var target = JsonDocument.Parse(_objects.Single().Value).RootElement.GetProperty("outputs")[0];
+        var target = JsonElement.Parse(_objects.Single().Value).GetProperty("outputs")[0];
         Assert.False(target.TryGetProperty("sfw_upload_url", out _));
-        Assert.Equal("nsfw", JsonDocument.Parse(_objects.Single().Value).RootElement.GetProperty("target_rating").GetString());
+        Assert.Equal("nsfw", JsonElement.Parse(_objects.Single().Value).GetProperty("target_rating").GetString());
     }
 
     [Fact]
