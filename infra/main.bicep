@@ -39,11 +39,11 @@ param registryUsername string = ''
 @description('SageMaker async endpoint of the GPU worker (infra/aws/gpu.yaml); empty keeps the mock GPU.')
 param gpuEndpointName string = 'persona-studio-gpu'
 
-@description('Bedrock model for safety layer 2 (ADR-0006). A "ca." inference profile keeps prompts in Canada.')
-param safetyModel string = 'ca.anthropic.claude-haiku-5-5'
+@description('Bedrock model for safety layer 2 (ADR-0006). Use a model that runs in ca-central-1 or a "ca." inference profile, so prompts stay in Canada. Switch to ca.anthropic.claude-haiku-5-5 once the account has Anthropic access.')
+param safetyModel string = 'meta.llama3-70b-instruct-v1:0'
 
-@description('Bedrock model for drafting characters in the wizard.')
-param draftingModel string = 'ca.anthropic.claude-sonnet-5-5'
+@description('Bedrock model for drafting characters in the wizard. Switch to ca.anthropic.claude-sonnet-5-5 once the account has Anthropic access.')
+param draftingModel string = 'meta.llama3-70b-instruct-v1:0'
 
 var suffix = uniqueString(resourceGroup().id)
 var tags = { app: 'persona-studio' }
@@ -286,7 +286,7 @@ var chatEnv = [
   { name: 'ChatModels__Roles__SafetyClassifier__Model', value: safetyModel }
   { name: 'ChatModels__Roles__SafetyClassifier__MaxTokens', value: '300' }
   { name: 'ChatModels__Roles__Drafting__Model', value: draftingModel }
-  { name: 'ChatModels__Roles__Drafting__MaxTokens', value: '2000' }
+  { name: 'ChatModels__Roles__Drafting__MaxTokens', value: '2048' }
 ]
 var sharedEnv = concat(gpuEnv, chatEnv, [
   { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
