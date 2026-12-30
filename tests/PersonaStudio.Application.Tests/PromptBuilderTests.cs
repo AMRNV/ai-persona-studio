@@ -79,6 +79,13 @@ public sealed class PromptBuilderTests
     }
 
     [Theory]
+    [InlineData("{character} drinking coffee, wearing {outfit}, {location}", "red sweater", "a cafe", "the woman drinking coffee, wearing red sweater, a cafe")]
+    [InlineData("{character} drinking coffee, wearing {outfit}, {location}", null, null, "the woman drinking coffee")]
+    [InlineData("{character}'s right forearm", null, null, "her right forearm")]
+    public void Scene_placeholders_are_filled(string template, string? outfit, string? location, string expected) =>
+        Assert.Equal(expected, PromptBuilder.FillScene(template, outfit, location));
+
+    [Theory]
     [InlineData("waist-up, phone selfie", false)]
     [InlineData("close-up of her face", false)]
     [InlineData("extreme close-up of forearm and hand", true)]

@@ -83,14 +83,14 @@ public static class PromptBuilder
         // SDXL weights the start of the prompt most: framing and scene come before the (long) appearance, or a
         // close-up recipe turns into a full-body portrait.
         Add(positive, input.Recipe.Framing);
-        Add(positive, input.SceneTemplate);
+        Add(positive, FillScene(input.SceneTemplate, input.Outfit?.Description, input.Location?.Description));
         Add(positive, input.OperatorNotes);
-        if (input.Outfit is { } outfit)
+        if (input.Outfit is { } outfit && !input.SceneTemplate.Contains("{outfit}", StringComparison.Ordinal))
         {
             Add(positive, $"wearing {outfit.Description}");
         }
 
-        if (input.Location is { } location)
+        if (input.Location is { } location && !input.SceneTemplate.Contains("{location}", StringComparison.Ordinal))
         {
             Add(positive, $"in {location.Description}");
         }
@@ -227,6 +227,22 @@ public static class PromptBuilder
         "mouth", "smile", "teeth", "nose", "cheek", "cheeks", "jaw", "chin", "ear", "ears", "freckles", "makeup",
         "forehead", "septum", "head",
     ];
+
+    /// <summary>
+    /// Fills the recipe placeholders: {character} becomes "the woman" (the character is described by her traits),
+    /// {outfit} and {location} the picked wardrobe item and location, or nothing. Leftover separators are tidied.
+    /// </summary>
+    public static string FillScene(string template, string? outfit, string? location)
+    {
+        var text = template
+            .Replace("{character}'s", "her", StringComparison.Ordinal)
+            .Replace("{character}", "the woman", StringComparison.Ordinal)
+            .Replace("{outfit}", outfit ?? string.Empty, StringComparison.Ordinal)
+            .Replace("{location}", location ?? string.Empty, StringComparison.Ordinal);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\b(wearing|in|at)\s*(?=,|$)", string.Empty);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*,(\s*,)+", ",");
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s{2,}", " ").Trim(' ', ',');
+    }
 
     /// <summary>True when the framing, scene or notes say the face is out of shot (a body-part close-up, "no face").</summary>
     public static bool ExcludesFace(params string?[] texts)
