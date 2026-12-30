@@ -63,6 +63,31 @@ public sealed class PromptBuilderTests
     }
 
     [Fact]
+    public void Faceless_close_ups_leave_out_face_and_hair_traits()
+    {
+        var june = June();
+        june.AppearanceOn(Day)!.SetFixedTraits(["green eyes", "light olive skin", "scar through the left eyebrow"]);
+        var recipe = Domain.Content.Recipe.Create("Forearm", ContentType.FeedPost, "{character} gripping a barbell", null, "extreme close-up of forearm and hand", [], [], 1, Explicitness.SfwOnly, [Platform.Fanvue], "wf");
+        var spec = PromptBuilder.Build(new PromptInputs(june, Day, recipe, "gripping a barbell", Platform.Fanvue, null, null, [], new Dictionary<Guid, bool>(), null), new Random(1));
+
+        Assert.DoesNotContain("auburn hair", spec.Positive, StringComparison.Ordinal);
+        Assert.DoesNotContain("green eyes", spec.Positive, StringComparison.Ordinal);
+        Assert.DoesNotContain("eyebrow", spec.Positive, StringComparison.Ordinal);
+        Assert.Contains("light olive skin", spec.Positive, StringComparison.Ordinal);
+        Assert.Contains("left inner forearm", spec.Positive, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("portrait", spec.Negative, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("waist-up, phone selfie", false)]
+    [InlineData("close-up of her face", false)]
+    [InlineData("extreme close-up of forearm and hand", true)]
+    [InlineData("feet on wet sand, close up", true)]
+    [InlineData("full body, no face, cropped at the neck", true)]
+    public void Detects_framings_that_exclude_the_face(string framing, bool faceless) =>
+        Assert.Equal(faceless, PromptBuilder.ExcludesFace(framing));
+
+    [Fact]
     public void Appearance_traits_marks_and_models_come_from_the_version_on_the_date()
     {
         var spec = Build(June());

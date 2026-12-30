@@ -95,20 +95,33 @@ public static class PromptBuilder
             Add(positive, $"in {location.Description}");
         }
 
-        Add(positive, appearance.Description);
-        positive.AddRange(appearance.FixedTraits);
+        // A shot that excludes the face (a forearm close-up, "no face") gets no face or hair traits: SDXL otherwise
+        // paints them somewhere, e.g. as a portrait tattoo, and the face gate rejects the image.
+        var faceless = ExcludesFace(input.Recipe.Framing, input.SceneTemplate, input.OperatorNotes);
+        if (faceless)
+        {
+            positive.Add("no face visible");
+            negative.AddRange(FacelessNegatives);
+        }
+        else
+        {
+            Add(positive, appearance.Description);
+        }
+
+        positive.AddRange(appearance.FixedTraits.Where(t => !faceless || !MentionsFace(t)));
 
         foreach (var (trait, values) in appearance.MutableTraitRules.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            if (values.Count > 0)
+            if (values.Count > 0 && !(faceless && MentionsFace(trait)))
             {
                 positive.Add($"{trait}: {values[random.Next(values.Count)]}");
             }
         }
 
-        if (appearance.BodyMarks.Count > 0)
+        var marks = appearance.BodyMarks.Where(m => !faceless || !MentionsFace(m.Location)).ToList();
+        if (marks.Count > 0)
         {
-            positive.AddRange(appearance.BodyMarks.Select(m => m.ToPromptFragment()));
+            positive.AddRange(marks.Select(m => m.ToPromptFragment()));
             negative.AddRange(BodyMarkNegatives);
         }
 
@@ -197,6 +210,42 @@ public static class PromptBuilder
 
         return $"{Math.Max(25, character.CanonAge)} year old adult woman";
     }
+
+    public static readonly IReadOnlyList<string> FacelessNegatives = ["face", "portrait", "head", "eyes"];
+
+    private static readonly string[] FacelessMarkers =
+    [
+        "no face", "face out of frame", "faceless", "without face", "cropped at the neck", "cropped at the shoulders",
+        "below the shoulders", "from behind", "back view",
+    ];
+
+    private static readonly string[] BodyPartCloseUps = ["hand", "hands", "forearm", "arm", "wrist", "foot", "feet", "ankle", "ankles", "leg", "legs", "toes", "nails", "back", "abs", "torso"];
+
+    private static readonly string[] FaceWords =
+    [
+        "face", "eye", "eyes", "eyebrow", "eyebrows", "brow", "lash", "lashes", "hair", "curls", "bangs", "lips",
+        "mouth", "smile", "teeth", "nose", "cheek", "cheeks", "jaw", "chin", "ear", "ears", "freckles", "makeup",
+        "forehead", "septum", "head",
+    ];
+
+    /// <summary>True when the framing, scene or notes say the face is out of shot (a body-part close-up, "no face").</summary>
+    public static bool ExcludesFace(params string?[] texts)
+    {
+        var text = string.Join(' ', texts.Where(t => t is not null)).ToLowerInvariant();
+        if (FacelessMarkers.Any(text.Contains))
+        {
+            return true;
+        }
+
+        var words = Words(text);
+        var closeUp = text.Contains("close-up", StringComparison.Ordinal) || text.Contains("closeup", StringComparison.Ordinal) || text.Contains("close up", StringComparison.Ordinal) || text.Contains("macro", StringComparison.Ordinal);
+        return closeUp && words.Overlaps(BodyPartCloseUps) && !words.Overlaps(["face", "portrait", "selfie", "headshot"]);
+    }
+
+    private static bool MentionsFace(string text) => Words(text.ToLowerInvariant()).Overlaps(FaceWords);
+
+    private static HashSet<string> Words(string text) =>
+        [.. text.Split([' ', ',', '.', ';', ':', '-', '(', ')', '/', '\'', '"'], StringSplitOptions.RemoveEmptyEntries)];
 
     private static void Add(List<string> parts, string? text)
     {
