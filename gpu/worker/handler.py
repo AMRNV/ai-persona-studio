@@ -20,11 +20,16 @@ class Handler:
 
     def handle(self, raw: bytes) -> dict:
         job = parse_job(raw)
-        self._models.ensure("checkpoints", job.base_model)
+        workflow = load_workflow(self._workflows, job.workflow)
+        # SDXL workflows load one checkpoint; split models (Qwen-Image) name their folder and fixed parts in _meta.
+        meta = workflow.get("_meta", {})
+        self._models.ensure(meta.get("base_model_folder", "checkpoints"), job.base_model)
+        for part in meta.get("models", []):
+            self._models.ensure(part["folder"], part["key"])
         for lora in job.loras:
             self._models.ensure("loras", lora)
 
-        prompt = build_prompt(load_workflow(self._workflows, job.workflow), job)
+        prompt = build_prompt(workflow, job)
         images = self._comfy.run(prompt)
         if len(images) != len(job.outputs):
             raise JobError(f"Workflow produced {len(images)} images; the job expected {len(job.outputs)}.")

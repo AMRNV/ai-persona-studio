@@ -3,6 +3,8 @@
 Layout in S3 (see infra/aws/README.md):
   {prefix}checkpoints/{key}.safetensors   base models
   {prefix}loras/{key}.safetensors         character LoRAs
+  {prefix}diffusion_models/{key}.safetensors, text_encoders/..., vae/...
+                                          split models (e.g. Qwen-Image), named by the workflow's _meta
   {prefix}classifiers/nsfw/...            NSFW classifier (Hugging Face folder)
   {prefix}classifiers/face/yunet.onnx     face detector
   {prefix}classifiers/age/...             age classifier (optional)
@@ -16,6 +18,9 @@ from pathlib import Path
 from .job import KEY_PATTERN, JobError
 
 
+FOLDERS = ("checkpoints", "loras", "diffusion_models", "text_encoders", "vae")
+
+
 class ModelCache:
     def __init__(self, s3, bucket: str, prefix: str, comfy_models: Path, classifiers: Path):
         self._s3, self._bucket = s3, bucket
@@ -23,8 +28,8 @@ class ModelCache:
         self._comfy, self._classifiers = comfy_models, classifiers
 
     def ensure(self, kind: str, key: str) -> Path:
-        """kind: 'checkpoints' or 'loras'. Downloads once; later jobs reuse the local copy."""
-        if kind not in ("checkpoints", "loras") or not KEY_PATTERN.fullmatch(key):
+        """kind: one of FOLDERS (ComfyUI's model folders). Downloads once; later jobs reuse the local copy."""
+        if kind not in FOLDERS or not KEY_PATTERN.fullmatch(key):
             raise JobError(f"Invalid model reference {kind}/{key}.")
         path = self._comfy / kind / f"{key}.safetensors"
         if not path.exists():

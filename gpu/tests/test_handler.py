@@ -106,3 +106,10 @@ def _one(**inputs):
     data = json.loads(job(image_count="1", **inputs))
     data["outputs"] = data["outputs"][:1]
     return json.dumps(data).encode()
+
+
+def test_split_model_workflow_fetches_its_parts():
+    handler, models, _, comfy = make()
+    handler.handle(job(workflow="qwen-image-v1", base_model="qwen-image-fp8", loras="").encode())
+    assert models.ensured == [("diffusion_models", "qwen-image-fp8"), ("text_encoders", "qwen-2.5-vl-7b-fp8"), ("vae", "qwen-image-vae")]
+    assert comfy.prompt["37"]["inputs"]["unet_name"] == "qwen-image-fp8.safetensors"

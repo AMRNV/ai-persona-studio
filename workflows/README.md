@@ -1,6 +1,6 @@
 # ComfyUI workflows
 
-Versioned ComfyUI workflows (`sdxl-character-v2`, the default, adds a 1.5× refine pass for hands and feet) in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
+Versioned ComfyUI workflows (`sdxl-character-v2`, the default, adds a 1.5× refine pass for hands and feet; `qwen-image-v1` runs Qwen-Image, whose text encoder and VAE are listed in the workflow's `_meta.models` and fetched from the models bucket like checkpoints) in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
 
 ## Job contract (engine → GPU worker)
 
