@@ -35,6 +35,7 @@ def main() -> int:
     p.add_argument("--model", default="qwen-image-2512-fp8")
     p.add_argument("--workflow", default="qwen-image-v1")
     p.add_argument("--lora", default="", help="LoRA key in the models bucket's loras/ (needs a workflow with a LoRA slot, e.g. qwen-image-v2)")
+    p.add_argument("--lora-strength", default="1.0")
     p.add_argument("--style", choices=STYLES, default="none")
     p.add_argument("--crop", action="store_true", help="ask the worker to crop off faces (shots that leave the face out)")
     p.add_argument("--seed", type=int, default=12345)
@@ -64,7 +65,7 @@ def main() -> int:
                 "nsfw_upload_url": s3.generate_presigned_url("put_object", Params={"Bucket": bucket, "Key": f"{prefix}/{i}.png", "ContentType": "image/png"}, ExpiresIn=7200)}
                for i in range(a.count)]
     job = {"run_id": run, "workflow": a.workflow, "target_rating": "sfw",
-           "inputs": {"base_model": a.model, "positive_prompt": positive, "negative_prompt": negative, "seed": str(a.seed), "loras": a.lora,
+           "inputs": {"base_model": a.model, "positive_prompt": positive, "negative_prompt": negative, "seed": str(a.seed), "loras": a.lora, "lora_1_strength": a.lora_strength,
                       "width": str(a.w), "height": str(a.h), "image_count": str(a.count), "crop_face": "true" if a.crop else "false"},
            "outputs": targets}
     s3.put_object(Bucket=bucket, Key=f"sagemaker/in/{run}.json", Body=json.dumps(job), ContentType="application/json")

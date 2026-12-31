@@ -2,7 +2,7 @@
   "_meta": {
     "name": "qwen-image-v2",
     "version": 2,
-    "description": "qwen-image-v1 plus one character LoRA slot (LoraLoaderModelOnly on the DiT; Qwen-Image LoRAs from tools/lora don't touch the text encoder). The loader is removed when the job has no LoRA, which gives exactly v1. ComfyUI API format.",
+    "description": "qwen-image-v1 plus one character LoRA slot (LoraLoaderModelOnly on the DiT; Qwen-Image LoRAs from tools/lora don't touch the text encoder). The loader is removed when the job has no LoRA, which gives exactly v1. ComfyUI API format. Optional input lora_1_strength (default 1.0).",
     "licence_note": "Load only models registered in the engine's model registry with a commercial licence (ADR-0005).",
     "base_model_folder": "diffusion_models",
     "models": [
@@ -27,7 +27,7 @@
     "class_type": "LoraLoaderModelOnly",
     "inputs": {
       "lora_name": "{{lora_1}}.safetensors",
-      "strength_model": 1.0,
+      "strength_model": "{{lora_1_strength}}",
       "model": [
         "37",
         0

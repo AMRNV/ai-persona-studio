@@ -119,7 +119,11 @@ def build_prompt(workflow: dict[str, Any], job: Job) -> dict[str, Any]:
     values = dict(job.inputs)
     values["run_id"] = job.run_id
     loras = job.loras
-    slots = sorted({m for node in graph.values() for m in PLACEHOLDER.findall(json.dumps(node)) if m.startswith("lora_")})
+    names = {m for node in graph.values() for m in PLACEHOLDER.findall(json.dumps(node))}
+    slots = sorted(m for m in names if re.fullmatch(r"lora_\d+", m))
+    for name in names:  # lora_<n>_strength: optional, full strength when the job doesn't set it
+        if re.fullmatch(r"lora_\d+_strength", name):
+            values.setdefault(name, "1.0")
     if len(loras) > len(slots):
         raise JobError(f"Workflow '{job.workflow}' takes at most {len(slots)} LoRAs; the job has {len(loras)}.")
     for i, slot in enumerate(slots):

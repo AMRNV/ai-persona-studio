@@ -115,3 +115,9 @@ def test_qwen_v2_without_a_lora_is_v1():
     v2 = qwen(job(workflow="qwen-image-v2", base_model="qwen-image-2512-fp8", loras=""))
     v1 = build_prompt(load_workflow(WORKFLOWS, "qwen-image-v1"), parse_job(job(workflow="qwen-image-v1", base_model="qwen-image-2512-fp8", loras="")))
     assert v2 == v1
+
+
+def test_qwen_v2_lora_strength_defaults_to_full_and_can_be_set():
+    base = dict(workflow="qwen-image-v2", base_model="qwen-image-2512-fp8", loras="vex-v1")
+    assert qwen(job(**base))["40"]["inputs"]["strength_model"] == 1.0
+    assert qwen(job(**base, lora_1_strength="0.7"))["40"]["inputs"]["strength_model"] == 0.7
