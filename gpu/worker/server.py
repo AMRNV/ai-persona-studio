@@ -60,8 +60,10 @@ def start_up() -> None:
         )
 
         subprocess.Popen(
+            # --disable-comfy-compiler: the image has no C compiler, and ComfyUI's model compiler (Triton) needs
+            # one; without the flag Qwen-Image fails at text encoding ("Failed to find C compiler").
             [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch",
-             *os.environ.get("COMFY_ARGS", "").split()],
+             "--disable-comfy-compiler", *os.environ.get("COMFY_ARGS", "").split()],
             cwd=comfy_dir,
         )
         session = requests.Session()
