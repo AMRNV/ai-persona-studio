@@ -1,6 +1,6 @@
 # ComfyUI workflows
 
-Versioned ComfyUI workflows (`sdxl-character-v2`, the default, adds a 1.5× refine pass for hands and feet; `qwen-image-v1` runs Qwen-Image, whose text encoder and VAE are listed in the workflow's `_meta.models` and fetched from the models bucket like checkpoints) in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
+Versioned ComfyUI workflows (`sdxl-character-v2`, the default, adds a 1.5× refine pass for hands and feet; `qwen-image-v1` runs Qwen-Image, whose text encoder and VAE are listed in the workflow's `_meta.models` and fetched from the models bucket like checkpoints; `qwen-image-v2` adds one character LoRA slot) in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
 
 ## Job contract (engine → GPU worker)
 
@@ -11,7 +11,7 @@ The engine sends an `ImageJob` (`src/PersonaStudio.Application/Abstractions/Prov
 | `positive_prompt`, `negative_prompt` | Built by `PromptBuilder`. Already passed safety layers 1 and 2. |
 | `seed` | Seed for the batch (recorded on the generation run). |
 | `base_model` | Registered base model key. |
-| `loras` | Comma-separated registered LoRA keys (0–2 with this workflow; unused loaders get strength 0). |
+| `loras` | Comma-separated registered LoRA keys (0–2 with the SDXL workflows, 0–1 with `qwen-image-v2`, none with `qwen-image-v1`; unused loaders are removed). |
 | `image_count`, `width`, `height` | Batch size and resolution. |
 | `face_must_be_hidden` | `true` when a hard visibility rule hides the face. |
 | `crop_face` | `true` when the shot leaves the face out (framing or a hard rule). The worker crops off any face SDXL drew anyway, from just below the lowest face, if that keeps at least 55% of the image; the cropped image still goes through the face check. |

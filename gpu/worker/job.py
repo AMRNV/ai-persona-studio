@@ -153,11 +153,11 @@ def build_prompt(workflow: dict[str, Any], job: Job) -> dict[str, Any]:
 
 
 def _bypass_lora(graph: dict[str, Any], slot: str) -> None:
-    """Removes the LoraLoader that uses {{slot}} and wires its consumers to the loader's own inputs."""
+    """Removes the LoRA loader that uses {{slot}} and wires its consumers to the loader's own inputs."""
     marker = "{{" + slot + "}}"
     for node_id, node in list(graph.items()):
-        if node.get("class_type") == "LoraLoader" and marker in str(node["inputs"].get("lora_name", "")):
-            model_in, clip_in = node["inputs"]["model"], node["inputs"]["clip"]
+        if node.get("class_type") in ("LoraLoader", "LoraLoaderModelOnly") and marker in str(node["inputs"].get("lora_name", "")):
+            model_in, clip_in = node["inputs"]["model"], node["inputs"].get("clip")
             del graph[node_id]
             for other in graph.values():
                 for name, value in other["inputs"].items():

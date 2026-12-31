@@ -98,3 +98,20 @@ def test_nsfw_jobs_never_get_an_sfw_target():
 def test_malformed_json_fails():
     with pytest.raises(JobError):
         parse_job(b"{not json")
+
+
+def qwen(raw):
+    return build_prompt(load_workflow(WORKFLOWS, "qwen-image-v2"), parse_job(raw))
+
+
+def test_qwen_v2_loads_the_lora_on_the_dit():
+    g = qwen(job(workflow="qwen-image-v2", base_model="qwen-image-2512-fp8", loras="vex-v1"))
+    assert g["40"]["inputs"]["lora_name"] == "vex-v1.safetensors"
+    assert g["40"]["inputs"]["model"] == ["37", 0]
+    assert g["66"]["inputs"]["model"] == ["40", 0]
+
+
+def test_qwen_v2_without_a_lora_is_v1():
+    v2 = qwen(job(workflow="qwen-image-v2", base_model="qwen-image-2512-fp8", loras=""))
+    v1 = build_prompt(load_workflow(WORKFLOWS, "qwen-image-v1"), parse_job(job(workflow="qwen-image-v1", base_model="qwen-image-2512-fp8", loras="")))
+    assert v2 == v1
