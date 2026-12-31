@@ -4,7 +4,8 @@
 # base model is streamed straight to S3, so little local disk is needed.
 #   ./stage-models.sh <models-bucket>
 # Check each licence before running (ADR-0005, ADR-0011). The age classifier is optional and off by
-# default until its licence is confirmed: set AGE_MODEL=<huggingface repo> to include one.
+# default: set AGE_MODEL=<huggingface repo> to include one (in use: dima806/fairface_age_image_detection, Apache-2.0;
+# stage only config.json, preprocessor_config.json and model.safetensors, not its training checkpoints).
 set -euo pipefail
 BUCKET="${1:?usage: stage-models.sh <models-bucket>}"
 WORK="$(mktemp -d)"

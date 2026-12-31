@@ -21,7 +21,7 @@ Phase 2 runs on a mock GPU. ADR-0004 picked SageMaker asynchronous inference as 
 |---|---|---|---|
 | NSFW rating | `Falconsai/nsfw_image_detection` (ViT) | Apache-2.0 | Yes: no start without it |
 | Face detection | OpenCV YuNet | MIT | Yes: no start without it |
-| Face age | A Hugging Face age-bucket classifier, chosen by `AGE_MODEL` at staging | **To confirm** | No: without it every image with a face is blocked |
+| Face age | `dima806/fairface_age_image_detection` (ViT, trained on FairFace), staged December 2026 | Apache-2.0 (FairFace data: CC BY 4.0, attribution) | No: without it every image with a face is blocked |
 
 Rating: P(nsfw) < 0.15 is certain SFW, > 0.85 certain NSFW, anything between is "uncertain" and is treated as NSFW. Age: bucket classifiers can't tell 22 from 28, so the estimate is the expected age across buckets, forced down to 16 whenever 15% or more of the probability sits in buckets ending below 20. The engine blocks anything under 25.
 
