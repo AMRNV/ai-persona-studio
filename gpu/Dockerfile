@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # Persona Studio GPU worker: ComfyUI + safety classifiers behind the SageMaker async contract (ADR-0011).
 # Build from the repository root: docker build -f gpu/Dockerfile -t persona-studio-gpu .
 # Models are not baked in: they're pulled from the private models bucket at start-up / on first use.
@@ -7,11 +8,14 @@ ARG COMFYUI_VERSION=v0.49.2
 
 # ComfyUI pinned to a release tag (source tarball, no git needed). torch from PyPI ships its own CUDA
 # runtime; constraints.txt pins it to the CUDA version the SageMaker host driver supports.
-RUN python -c "import io, tarfile, urllib.request; tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen('https://codeload.github.com/comfyanonymous/ComfyUI/tar.gz/refs/tags/${COMFYUI_VERSION}').read())).extractall('/opt', filter='data')" \
+# The optional "ca" secret is a proxy CA bundle for builds behind a TLS-inspecting proxy (as in gpu/train/Dockerfile).
+RUN --mount=type=secret,id=ca,required=false sh -ec 'if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi; exec "$@"' sh \
+    python -c "import io, tarfile, urllib.request; tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen('https://codeload.github.com/comfyanonymous/ComfyUI/tar.gz/refs/tags/${COMFYUI_VERSION}').read())).extractall('/opt', filter='data')" \
  && mv /opt/ComfyUI-* /opt/ComfyUI
 
 COPY gpu/constraints.txt gpu/requirements.txt /opt/gpu/
-RUN pip install --no-cache-dir -c /opt/gpu/constraints.txt -r /opt/ComfyUI/requirements.txt -r /opt/gpu/requirements.txt
+RUN --mount=type=secret,id=ca,required=false sh -ec 'if [ -s /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca SSL_CERT_FILE=/run/secrets/ca; fi; exec "$@"' sh \
+    pip install --no-cache-dir -c /opt/gpu/constraints.txt -r /opt/ComfyUI/requirements.txt -r /opt/gpu/requirements.txt
 
 COPY workflows/ /opt/workflows/
 COPY gpu/worker/ /opt/gpu/worker/
