@@ -25,6 +25,26 @@ worker image, as a SageMaker training job that stops (and stops billing) when it
 
 Defaults: 1800 steps, rank 16, learning rate 1e-4, 1024 px buckets. About 1 to 2 hours on the g7e.
 
+**On Runpod instead** (when SageMaker has no g7e capacity): `python tools/lora/runpod.py start --char vex-v1="vxrwn woman" ...`
+trains each character in turn on one RTX PRO 6000 96 GB pod (same bf16 settings) and uploads each LoRA to
+`sagemaker/out/training/<name>/`. The pod gets presigned S3 URLs only, no AWS key. December 2026: 1.3 s a step, about
+40 minutes per character plus 15 minutes of setup; three characters cost about $6 on secure cloud ($2.69/h).
+
+## What the first LoRAs showed (December 2026)
+
+Tested with `tools/calib/lora_sheet.sh` on `qwen-image-v2` (one LoRA slot, optional `lora_1_strength`).
+
+- Identity holds from step 600; step 1200 and the final file are the most consistent (hair, makeup, piercings,
+  tattoos, build). Without the LoRA the same prompt gives a different woman.
+- **Body size is baked in.** Captions left body traits out, so the trigger learned them: at strength 1.0 and 0.8,
+  "small" to "huge", macromastia and implant prompts all give the character's training size; at 0.6 size still
+  doesn't follow the prompt and the face starts to drift. That's fine for a character whose size never changes.
+- For a character whose size must vary (appearance versions, augmentation), write the size into every caption and
+  include training images at other sizes, or use a separate body LoRA.
+- **Extreme sizes** (macromastia and beyond) don't come from text on base Qwen-Image even without a LoRA: "huge",
+  "gigantic" and "bigger than her head" all stop at realistic large. A character like that needs training images at
+  that size.
+
 ## Job contract
 
 | Path | Content |
