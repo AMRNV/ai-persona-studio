@@ -113,6 +113,7 @@ public sealed class PromptBuilderTests
     [InlineData("full body, right side view", BodyRegion.Hips | BodyRegion.RightLeg, BodyRegion.LeftLeg)]
     [InlineData("from behind, back view, waist-up", BodyRegion.Back | BodyRegion.Hair, BodyRegion.Face | BodyRegion.Feet)]
     [InlineData("waist-up, phone selfie", BodyRegion.Face | BodyRegion.Arms, BodyRegion.Feet | BodyRegion.Legs)]
+    [InlineData("full body mirror selfie, phone covering face", BodyRegion.Hair | BodyRegion.Legs, BodyRegion.Face)]
     [InlineData("legs and boots, cropped at the waist, no face", BodyRegion.Legs | BodyRegion.Feet, BodyRegion.Face | BodyRegion.Arms)]
     public void Shots_show_the_right_regions(string framing, BodyRegion shown, BodyRegion hidden)
     {

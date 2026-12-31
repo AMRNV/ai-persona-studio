@@ -55,6 +55,8 @@ public static class BodyRegions
         "cropped at the shoulders", "below the shoulders", "from the neck down", "neck down",
     ];
 
+    private static readonly string[] FaceCovered = ["phone covering face", "phone covering her face", "face covered", "face hidden", "covering her face"];
+
     /// <summary>The region a trait sits in, or None for a global trait (skin tone, build, height).</summary>
     public static BodyRegion OfTrait(string trait)
     {
@@ -92,6 +94,10 @@ public static class BodyRegions
         {
             visible = BodyRegion.Head | BodyRegion.Neck;
         }
+        else if (text.Contains("full body", StringComparison.Ordinal) || text.Contains("full-body", StringComparison.Ordinal) || text.Contains("head to toe", StringComparison.Ordinal))
+        {
+            visible = BodyRegion.All;
+        }
         else if (text.Contains("waist-up", StringComparison.Ordinal) || text.Contains("waist up", StringComparison.Ordinal) || text.Contains("half body", StringComparison.Ordinal) || words.Contains("selfie"))
         {
             visible = BodyRegion.Head | BodyRegion.Neck | BodyRegion.Chest | BodyRegion.Abdomen | BodyRegion.Back | BodyRegion.Arms | BodyRegion.Hands;
@@ -109,6 +115,11 @@ public static class BodyRegions
         if (headOut)
         {
             visible &= ~BodyRegion.Head;
+        }
+        else if (FaceCovered.Any(text.Contains))
+        {
+            // Mirror selfie with the phone in front of the face: hair still shows, the face doesn't.
+            visible &= ~BodyRegion.Face;
         }
 
         return visible;
