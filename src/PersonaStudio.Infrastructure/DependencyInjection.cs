@@ -4,6 +4,7 @@ using Amazon.S3;
 using Amazon.SageMakerRuntime;
 using Azure.Identity;
 using Azure.Storage.Blobs;
+using Azure.Storage.Queues;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,9 @@ public sealed class StorageOptions
     public Uri? SfwBlobServiceUri { get; set; }
 
     public string SfwContainer { get; set; } = "sfw-media";
+
+    /// <summary>Storage queue that wakes the generation worker (same account as the SFW blobs).</summary>
+    public string WakeQueue { get; set; } = "generation-jobs";
 
     /// <summary>S3 endpoint override (MinIO locally); empty for AWS.</summary>
     public string? NsfwS3ServiceUrl { get; set; }
@@ -104,6 +108,7 @@ public static class DependencyInjection
         services.AddSingleton<IImageGenerationProvider, MockImageGenerationProvider>();
         services.AddSingleton<IChatModelProvider, MockChatModelProvider>();
         services.AddSingleton<IMediaStoreRouter>(new MediaStoreRouter(new InMemoryMediaStore(), new InMemoryMediaStore()));
+        services.AddSingleton<IGenerationWakeup, PollingWakeup>();
         services.AddSingleton<ISensitiveTextStore, InMemorySensitiveTextStore>();
         foreach (var platform in Enum.GetValues<Platform>())
         {
@@ -133,6 +138,16 @@ public static class DependencyInjection
             { SfwBlobServiceUri: { } uri } => new BlobServiceClient(uri, new DefaultAzureCredential()).GetBlobContainerClient(storage.SfwContainer),
             _ => throw new InvalidOperationException("Set Storage:SfwBlobConnectionString (local) or Storage:SfwBlobServiceUri (Azure)."),
         };
+
+        // Wake channel for the generation worker, in the SFW storage account: queue endpoint next to the blob one.
+        var wakeQueue = storage switch
+        {
+            { SfwBlobConnectionString: { Length: > 0 } cs } => new QueueClient(cs, storage.WakeQueue),
+            { SfwBlobServiceUri: { } uri } => new QueueClient(
+                new Uri(new Uri(uri.ToString().Replace(".blob.", ".queue.", StringComparison.Ordinal)), storage.WakeQueue), new DefaultAzureCredential()),
+            _ => throw new InvalidOperationException("Set Storage:SfwBlobConnectionString (local) or Storage:SfwBlobServiceUri (Azure)."),
+        };
+        services.AddSingleton<IGenerationWakeup>(sp => new StorageQueueWakeup(wakeQueue, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<StorageQueueWakeup>>()));
 
         services.AddSingleton(s3);
         services.AddSingleton<IMediaStoreRouter>(new MediaStoreRouter(new AzureBlobMediaStore(blobContainer), new S3MediaStore(s3, storage.NsfwS3Bucket)));

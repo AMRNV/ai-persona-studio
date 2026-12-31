@@ -383,7 +383,8 @@ resource worker 'Microsoft.App/containerApps@2024-03-01' = {
           env: concat(sharedEnv, [{ name: 'DOTNET_ENVIRONMENT', value: 'Production' }])
         }
       ]
-      // One small always-on replica for timers (standing refresh). Moves to queue-driven scaling in Phase 2.
+      // One small always-on replica. Idle, it watches the generation-jobs queue, not the database, so the
+      // serverless database can auto-pause; the web app posts a wake message when generation is requested.
       scale: { minReplicas: 1, maxReplicas: 1 }
     }
   }

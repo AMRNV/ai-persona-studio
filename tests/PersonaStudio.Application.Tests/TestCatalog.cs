@@ -35,7 +35,7 @@ internal sealed class TestCatalog : IAsyncDisposable
         {
             Random = new Random(7),
         };
-        Studio = new ContentStudio(Db, Policy, Router, Sensitive, Time);
+        Studio = new ContentStudio(Db, Policy, Router, Sensitive, Time, Wakeup);
 
         Character = Character.Create("Maya", 27, "America/Edmonton", PersonaMode.Supportive);
         var look = Character.AddAppearanceVersion(new DateOnly(2027, 1, 1), "athletic build, dark curly hair");
@@ -52,6 +52,8 @@ internal sealed class TestCatalog : IAsyncDisposable
     }
 
     public FakeTimeProvider Time { get; }
+
+    public RecordingWakeup Wakeup { get; } = new();
 
     public PersonaStudioDbContext Db { get; }
 
@@ -90,6 +92,20 @@ internal sealed class TestCatalog : IAsyncDisposable
         await Studio.PlanAsync(Character.Id, (recipe ?? SfwRecipe).Id, platform, Now.AddDays(2), null, generateNow: true, "operator", CancellationToken.None);
 
     public async ValueTask DisposeAsync() => await Db.DisposeAsync();
+}
+
+/// <summary>Counts wake signals sent to the generation worker.</summary>
+internal sealed class RecordingWakeup : IGenerationWakeup
+{
+    public int Signals { get; private set; }
+
+    public Task SignalAsync(CancellationToken cancellationToken)
+    {
+        Signals++;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.FromResult(Signals > 0);
 }
 
 /// <summary>Records which keys were deleted.</summary>

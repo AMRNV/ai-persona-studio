@@ -25,7 +25,8 @@ public sealed class ContentStudio(
     WellbeingPolicyEngine policy,
     IMediaStoreRouter stores,
     ISensitiveTextStore sensitive,
-    TimeProvider time)
+    TimeProvider time,
+    IGenerationWakeup wakeup)
 {
     public static readonly TimeSpan ReadUrlLifetime = TimeSpan.FromMinutes(15);
 
@@ -41,6 +42,11 @@ public sealed class ContentStudio(
         db.ContentItems.Add(item);
         Audit(AuditCategory.Generation, "content-planned", by, item.Id, new { recipe = recipe.Name, platform = platform.ToString() });
         await db.SaveChangesAsync(cancellationToken);
+        if (generateNow)
+        {
+            await wakeup.SignalAsync(cancellationToken);
+        }
+
         return item;
     }
 
@@ -54,6 +60,7 @@ public sealed class ContentStudio(
         db.ContentItems.Add(item);
         Audit(AuditCategory.Generation, "reference-sheet-planned", by, item.Id, null);
         await db.SaveChangesAsync(cancellationToken);
+        await wakeup.SignalAsync(cancellationToken);
         return item;
     }
 
@@ -63,6 +70,7 @@ public sealed class ContentStudio(
         item.RequestGeneration(time.GetUtcNow(), notes);
         Audit(AuditCategory.Generation, "generation-requested", by, item.Id, null);
         await db.SaveChangesAsync(cancellationToken);
+        await wakeup.SignalAsync(cancellationToken);
     }
 
     /// <summary>
@@ -139,6 +147,7 @@ public sealed class ContentStudio(
         item.Regenerate(now, notes);
         Audit(AuditCategory.Approval, "content-regenerate", by, item.Id, new { tags });
         await db.SaveChangesAsync(cancellationToken);
+        await wakeup.SignalAsync(cancellationToken);
     }
 
     public async Task<ReferenceImage> UseAsReferenceAsync(Guid imageId, string label, string by, CancellationToken cancellationToken)

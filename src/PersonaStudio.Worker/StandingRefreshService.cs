@@ -7,25 +7,44 @@ using PersonaStudio.Safety.Policy;
 namespace PersonaStudio.Worker;
 
 /// <summary>
-/// Ends expired protection locks and new-fan periods (PRD §10). Runs hourly; it can only ever apply the
-/// Safety assembly's rules, never clear a protection early.
+/// Ends expired protection locks and new-fan periods (PRD §10). It can only ever apply the Safety assembly's
+/// rules, never clear a protection early. It runs at most hourly and only while the database is awake for other
+/// work, so it never keeps an idle database from pausing; a lock can end late (still protected), never early.
+/// After <see cref="MaxGap"/> without a run it runs anyway.
 /// </summary>
 public sealed class StandingRefreshService(
     IServiceScopeFactory scopes,
     WellbeingPolicyEngine policy,
+    DatabaseActivity activity,
     TimeProvider time,
     ILogger<StandingRefreshService> logger) : BackgroundService
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Tick = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MinGap = TimeSpan.FromHours(1);
+    private static readonly TimeSpan AwakeWindow = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan MaxGap = TimeSpan.FromDays(7);
+
+    private DateTimeOffset _lastRun = DateTimeOffset.MinValue;
+
+    internal static bool IsDue(DateTimeOffset now, DateTimeOffset lastRun, DateTimeOffset lastActive) =>
+        now - lastRun >= MaxGap || (now - lastRun >= MinGap && now - lastActive <= AwakeWindow);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(Interval, time);
+        using var timer = new PeriodicTimer(Tick, time);
         do
         {
+            var now = time.GetUtcNow();
+            if (!IsDue(now, _lastRun, activity.LastActiveAt))
+            {
+                continue;
+            }
+
             try
             {
                 await RefreshAsync(stoppingToken);
+                _lastRun = now;
+                activity.Touch(now);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
