@@ -5,3 +5,7 @@ obj/
 appsettings.*.local.json
 .env
 private/
+
+# Python bytecode
+__pycache__/
+*.pyc
