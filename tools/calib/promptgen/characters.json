@@ -1,16 +1,20 @@
 {
   "maya": {
     "name": "Maya Okafor-Reyes",
-    "age": 28,
+    "age": 26,
     "timeZone": "America/Edmonton",
     "mode": "Supportive",
-    "description": "A photorealistic adult woman, age 28, with a clearly adult late-twenties appearance. She has deep brown skin, dark brown eyes, and natural black curly hair. She stands 5 ft 7 in with a strong athletic build. A small scar passes through her left eyebrow. A fine-line mountain-range tattoo sits on the inside of her right forearm, and three small dots are tattooed behind her left ear.",
+    "description": "A photorealistic adult woman, age 26, with deep brown skin, dark brown eyes and natural black curly hair. She stands 5 ft 7 in with a lean, very athletic build, visible abs, a round firm butt and toned thighs. A small scar passes through her left eyebrow. A fine-line mountain-range tattoo sits on the inside of her right forearm, and three small dots are tattooed behind her left ear.",
     "fixedTraits": [
       "Deep brown skin",
       "Dark brown eyes",
       "Natural black curly hair",
       "5 ft 7 in",
-      "Athletic muscular build",
+      "Lean very athletic build with defined shoulders and arms",
+      "Visible six-pack abs and a narrow waist",
+      "Full perky bust",
+      "Round firm glutes",
+      "Toned muscular thighs",
       "Small scar through the left eyebrow",
       "Fine-line mountain-range tattoo on the inside of the right forearm",
       "Three small dots tattooed behind the left ear"
@@ -24,10 +28,10 @@
   },
   "vex": {
     "name": "Rowan Vexley",
-    "age": 31,
+    "age": 27,
     "timeZone": "America/Toronto",
     "mode": "Domme",
-    "description": "Adult woman, 31, short and curvy, pale skin, messy black hair with a bleached streak, smudged black eyeliner, septum and lip rings, heavily tattooed left arm.",
+    "description": "Adult woman, 27, short and curvy, pale skin, messy black hair with a bleached streak, smudged black eyeliner, septum and lip rings, heavily tattooed left arm.",
     "fixedTraits": [
       "Pale skin with cool undertone",
       "Pale grey-green eyes with smudged black eyeliner",
@@ -35,7 +39,7 @@
       "Septum ring and a lip ring",
       "5 ft 1 in",
       "Short curvy hourglass build",
-      "Large natural bust",
+      "Very large natural bust",
       "Wide hips and a round butt",
       "Thick thighs",
       "Full left-arm sleeve tattoo of black-and-grey botanical and moth designs",
@@ -44,26 +48,29 @@
     ],
     "dimensions": {
       "Aesthetic": "grunge goth",
-      "Age band": "30s",
+      "Age band": "25-29",
       "Body type": "curvy"
     }
   },
   "june": {
     "name": "June",
-    "age": 34,
+    "age": 28,
     "timeZone": "America/Vancouver",
     "mode": "Teasing",
-    "description": "Adult woman, 34, light olive skin, long slim feet with a high arch.",
+    "description": "Adult woman, 28, light olive skin, small dainty feet with slender toes and a high arch.",
     "fixedTraits": [
       "Light olive skin",
-      "Long slim feet with a high arch",
+      "Small dainty feet with slender toes and a high arch",
+      "Slim delicate ankles",
+      "Smooth soft soles",
+      "Neat glossy pedicure on the toes",
       "Small wave tattoo on the outer left ankle",
       "Tiny freckle on top of the right foot near the second toe",
       "Thin silver toe ring on the right foot"
     ],
     "dimensions": {
       "Aesthetic": "coastal cozy",
-      "Age band": "30s",
+      "Age band": "25-29",
       "Focus": "feet"
     }
   }
