@@ -9,10 +9,10 @@ NEG="child, teen, deformed hands, extra fingers, blurry, nude"
 i=0
 for P in "$@"; do
   i=$((i + 1))
-  python calib.py "$NAME-none-p$i" "$P" "$NEG" --workflow qwen-image-v2 --style phone --count 1 ${CROP:+--crop} &
+  python calib.py "$NAME-none-p$i" "$P" "$NEG" --workflow qwen-image-v2 --style phone --count 1 --timeout 7200 ${CROP:+--crop} &
   for v in step00000600 step00001200 final; do
     key="$NAME-$v"; [[ $v == final ]] && key="$NAME"
-    python calib.py "$NAME-$v-p$i" "$P" "$NEG" --workflow qwen-image-v2 --lora "$key" --style phone --count 1 ${CROP:+--crop} &
+    python calib.py "$NAME-$v-p$i" "$P" "$NEG" --workflow qwen-image-v2 --lora "$key" --style phone --count 1 --timeout 7200 ${CROP:+--crop} &
   done
 done
 wait
