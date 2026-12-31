@@ -37,7 +37,8 @@ public sealed record PromptSpec(
     IReadOnlyList<string> LoraKeys,
     ContentRating Rating,
     bool FaceMustBeHidden,
-    bool FaceShownAllowed);
+    bool FaceShownAllowed,
+    bool FaceOutOfShot = false);
 
 /// <summary>
 /// Turns a character on a date plus a recipe into a prompt (PRD §7.2 layer 3): fixed traits, the
@@ -217,7 +218,8 @@ public static class PromptBuilder
             appearance.LoraIds,
             input.Recipe.Rating,
             faceMustBeHidden,
-            faceShownAllowed && !faceMustBeHidden);
+            faceShownAllowed && !faceMustBeHidden,
+            FaceOutOfShot: faceMustBeHidden || (visible & BodyRegion.Face) == BodyRegion.None);
     }
 
     /// <summary>

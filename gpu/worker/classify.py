@@ -92,6 +92,27 @@ def conservative_age(probabilities: dict[str, float]) -> float:
     return min(mean, YOUTH_AGE) if youth >= YOUTH_MASS_LIMIT else round(mean, 1)
 
 
+# Face cropping for shots that leave the face out (job input crop_face): cut this far below the lowest face,
+# as a share of its height, and only when the cut keeps at least CROP_KEEP_MIN of the image.
+CROP_BELOW_FACE = 0.35
+CROP_KEEP_MIN = 0.55
+
+
+def crop_below_faces(image: Image.Image, boxes: list[tuple[int, int, int, int]]) -> Image.Image | None:
+    """The image from just below the lowest face down, or None when that would cut too much.
+
+    SDXL often draws a face in a shot meant to leave it out (a mirror selfie, a neck-down body shot).
+    Cropping keeps the body; whatever is left still goes through the face check, so a face the crop
+    missed is still reported.
+    """
+    if not boxes:
+        return None
+    cut = max(y + h + int(h * CROP_BELOW_FACE) for _, y, _, h in boxes)
+    if cut <= 0 or image.height - cut < image.height * CROP_KEEP_MIN:
+        return None
+    return image.crop((0, cut, image.width, image.height))
+
+
 def looks_blank(image: Image.Image) -> bool:
     gray = np.asarray(image.convert("L"), dtype=np.float32)
     return bool(gray.std() < BLANK_STD_MAX)
@@ -109,6 +130,9 @@ class Inspector:
 
     def __init__(self, nsfw: NsfwModel, faces: FaceModel, age: AgeModel | None):
         self._nsfw, self._faces, self._age = nsfw, faces, age
+
+    def face_boxes(self, image: Image.Image) -> list[tuple[int, int, int, int]]:
+        return self._faces.faces(image)
 
     def inspect(self, png: bytes) -> ImageReport:
         image = Image.open(io.BytesIO(png)).convert("RGB")

@@ -1,6 +1,6 @@
 # ComfyUI workflows
 
-Versioned ComfyUI workflows in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
+Versioned ComfyUI workflows (`sdxl-character-v2`, the default, adds a 1.5× refine pass for hands and feet) in API format (PRD §7.1). A recipe names one by file name without the extension. Change a workflow by adding a new version (`-v2`), never by editing one that published content was made with: the generation run records the workflow name for reproducibility.
 
 ## Job contract (engine → GPU worker)
 
@@ -14,6 +14,7 @@ The engine sends an `ImageJob` (`src/PersonaStudio.Application/Abstractions/Prov
 | `loras` | Comma-separated registered LoRA keys (0–2 with this workflow; unused loaders get strength 0). |
 | `image_count`, `width`, `height` | Batch size and resolution. |
 | `face_must_be_hidden` | `true` when a hard visibility rule hides the face. |
+| `crop_face` | `true` when the shot leaves the face out (framing or a hard rule). The worker crops off any face SDXL drew anyway, from just below the lowest face, if that keeps at least 55% of the image; the cropped image still goes through the face check. |
 | `target_rating` | `sfw` or `nsfw`, the rating the item was planned at. |
 
 Each `ImageOutputTarget` has a presigned **NSFW** upload URL (S3) and, only for SFW items, an **SFW** upload URL (Azure Blob SAS). URLs are valid for 6 hours.

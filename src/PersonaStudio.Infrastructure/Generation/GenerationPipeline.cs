@@ -173,6 +173,8 @@ public sealed class GenerationPipeline(
                 ["width"] = "832",
                 ["height"] = "1216",
                 ["face_must_be_hidden"] = spec.FaceMustBeHidden ? "true" : "false",
+                // The shot leaves the face out: the worker crops off a face SDXL drew anyway (workflows/README.md).
+                ["crop_face"] = spec.FaceOutOfShot ? "true" : "false",
                 ["target_rating"] = spec.Rating.ToString().ToLowerInvariant(),
             };
 

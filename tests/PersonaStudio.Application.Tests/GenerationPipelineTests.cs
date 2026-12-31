@@ -211,6 +211,7 @@ public class GenerationPipelineTests
         var job = gpu.Jobs.Single();
         Assert.Contains("face out of frame", job.Inputs["positive_prompt"]);
         Assert.Equal("true", job.Inputs["face_must_be_hidden"]);
+        Assert.Equal("true", job.Inputs["crop_face"]);
 
         await c.Pipeline.PollAsync(None);
         Assert.All(await c.Db.GeneratedImages.ToListAsync(), i =>
