@@ -34,6 +34,7 @@ def main() -> int:
     p.add_argument("--steps", default="1800")
     p.add_argument("--rank", default="16")
     p.add_argument("--learning-rate", default="1e-4")
+    p.add_argument("--blocks-to-swap", default="0", help="16 for 24 GB GPUs such as ml.g6.4xlarge")
     p.add_argument("--max-hours", type=float, default=4)
     p.add_argument("--no-wait", action="store_true")
     a = p.parse_args()
@@ -52,7 +53,7 @@ def main() -> int:
         TrainingJobName=job,
         RoleArn=role,
         AlgorithmSpecification={"TrainingImage": a.image, "TrainingInputMode": "File"},
-        HyperParameters={"name": a.name, "trigger": a.trigger, "steps": a.steps, "rank": a.rank, "learning_rate": a.learning_rate},
+        HyperParameters={"name": a.name, "trigger": a.trigger, "steps": a.steps, "rank": a.rank, "learning_rate": a.learning_rate, "blocks_to_swap": a.blocks_to_swap},
         InputDataConfig=[
             channel("images", f"s3://{nsfw}/sagemaker/in/training/{a.name}/"),
             channel("dit", f"s3://{models}/training/dit/"),

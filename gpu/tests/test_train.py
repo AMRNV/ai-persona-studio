@@ -79,3 +79,12 @@ def test_main_writes_the_failure_reason(tmp_path, monkeypatch):
     (tmp_path / "input/config/hyperparameters.json").write_text('{"name": "vex-v1"}')
     assert train.main() == 1
     assert "trigger is required" in (tmp_path / "output/failure").read_text()
+
+
+def test_block_swap_adds_fp8_options():
+    s = train.Settings.parse({"name": "vex-v1", "trigger": "vxrwn woman", "blocks_to_swap": "16"})
+    cmds = train.commands(s, Path("d.toml"), Path("dit"), Path("te"), Path("vae"), Path("out"))
+    assert "--fp8_vl" in cmds[1]
+    assert cmds[2][-4:] == ["--fp8_base", "--fp8_scaled", "--blocks_to_swap", "16"]
+    plain = train.commands(train.Settings.parse({"name": "vex-v1", "trigger": "t"}), Path("d"), Path("a"), Path("b"), Path("c"), Path("o"))
+    assert "--fp8_base" not in plain[2] and "--fp8_vl" not in plain[1]

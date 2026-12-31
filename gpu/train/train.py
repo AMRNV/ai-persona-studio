@@ -36,6 +36,7 @@ class Settings:
     save_every: int = 600
     repeats: int = 1
     seed: int = 42
+    blocks_to_swap: int = 0
 
     @staticmethod
     def parse(raw: dict[str, str]) -> Settings:
@@ -55,8 +56,9 @@ class Settings:
             save_every=int(raw.get("save_every", Settings.save_every)),
             repeats=int(raw.get("repeats", Settings.repeats)),
             seed=int(raw.get("seed", Settings.seed)),
+            blocks_to_swap=int(raw.get("blocks_to_swap", Settings.blocks_to_swap)),
         )
-        if not (100 <= s.steps <= 10000 and 4 <= s.rank <= 128 and 0 < s.learning_rate < 1e-2 and 512 <= s.resolution <= 1536):
+        if not (100 <= s.steps <= 10000 and 4 <= s.rank <= 128 and 0 < s.learning_rate < 1e-2 and 512 <= s.resolution <= 1536 and 0 <= s.blocks_to_swap <= 45):
             raise ValueError(f"settings out of range: {s}")
         return s
 
@@ -98,10 +100,12 @@ def dataset_toml(s: Settings, images: Path, cache: Path) -> str:
 
 def commands(s: Settings, toml: Path, dit: Path, text_encoder: Path, vae: Path, out: Path) -> list[list[str]]:
     script = lambda name: str(MUSUBI / "src" / "musubi_tuner" / name)  # noqa: E731
+    # 24 GB GPUs: fp8 DiT plus block swap (16 blocks fits 24 GB; needs about 64 GB of RAM).
+    low_vram = ["--fp8_base", "--fp8_scaled", "--blocks_to_swap", str(s.blocks_to_swap)] if s.blocks_to_swap else []
     return [
         [PYTHON, script("qwen_image_cache_latents.py"), "--dataset_config", str(toml), "--vae", str(vae)],
         [PYTHON, script("qwen_image_cache_text_encoder_outputs.py"), "--dataset_config", str(toml),
-         "--text_encoder", str(text_encoder), "--batch_size", "1"],
+         "--text_encoder", str(text_encoder), "--batch_size", "1", *(["--fp8_vl"] if s.blocks_to_swap else [])],
         [PYTHON, "-m", "accelerate.commands.launch", "--num_cpu_threads_per_process", "1", "--mixed_precision", "bf16",
          script("qwen_image_train_network.py"),
          "--dit", str(dit), "--vae", str(vae), "--text_encoder", str(text_encoder),
@@ -112,7 +116,7 @@ def commands(s: Settings, toml: Path, dit: Path, text_encoder: Path, vae: Path, 
          "--max_data_loader_n_workers", "2", "--persistent_data_loader_workers",
          "--network_module", "networks.lora_qwen_image", "--network_dim", str(s.rank), "--network_alpha", str(s.rank),
          "--max_train_steps", str(s.steps), "--save_every_n_steps", str(s.save_every), "--seed", str(s.seed),
-         "--output_dir", str(out), "--output_name", s.name],
+         "--output_dir", str(out), "--output_name", s.name, *low_vram],
     ]
 
 

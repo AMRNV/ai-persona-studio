@@ -29,7 +29,7 @@ Defaults: 1800 steps, rank 16, learning rate 1e-4, 1024 px buckets. About 1 to 2
 
 | Path | Content |
 |---|---|
-| `/opt/ml/input/config/hyperparameters.json` | `name`, `trigger`, optional `steps`, `rank`, `learning_rate`, `resolution`, `save_every`, `repeats`, `seed` |
+| `/opt/ml/input/config/hyperparameters.json` | `name`, `trigger`, optional `steps`, `rank`, `learning_rate`, `resolution`, `save_every`, `repeats`, `seed`, `blocks_to_swap` (16 on 24 GB GPUs such as ml.g6.4xlarge: fp8 DiT plus block swap) |
 | `/opt/ml/input/data/images/` | `<n>.png` and `<n>.txt`; every caption starts with the trigger; at least 8 images |
 | `/opt/ml/input/data/{dit,text_encoder,vae}/` | one `.safetensors` each |
 | `/opt/ml/model/` | `<name>.safetensors` and `<name>-step<n>.safetensors` |
