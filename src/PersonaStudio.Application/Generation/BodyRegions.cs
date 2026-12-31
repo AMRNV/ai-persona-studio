@@ -45,7 +45,7 @@ public static class BodyRegions
         (["abs", "stomach", "belly", "navel", "waist", "midriff", "abdomen", "torso"], BodyRegion.Abdomen, false),
         (["neck", "throat", "nape"], BodyRegion.Neck, false),
         (["hair", "curls", "bangs", "braid", "braids", "ponytail", "bun", "streak"], BodyRegion.Hair, false),
-        (["face", "eye", "eyes", "eyebrow", "eyebrows", "brow", "lash", "lashes", "lips", "mouth", "smile", "teeth", "nose",
+        (["face", "eye", "eyes", "eyebrow", "eyebrows", "brow", "lash", "lashes", "eyeliner", "lip", "lips", "mouth", "smile", "teeth", "nose",
           "septum", "cheek", "cheeks", "jaw", "chin", "ear", "ears", "forehead", "makeup", "freckles", "dimples"], BodyRegion.Face, false),
     ];
 
