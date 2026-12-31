@@ -78,7 +78,13 @@ public static class PromptBuilder
         var appearance = character.AppearanceOn(input.Date)
                          ?? throw new DomainRuleException($"{character.DisplayName} has no appearance version on {input.Date:yyyy-MM-dd}.");
 
-        var positive = new List<string> { AgeTerm(character) };
+        // Skin tone drifts lighter on every model tried. It goes into the subject phrase at the very start
+        // ("28 year old adult woman with deep brown skin"), which all models weight most; SDXL also gets
+        // ComfyUI's "(text:1.3)" weighting further on, which Qwen-Image ignores (it would read as literal text).
+        var skin = appearance.FixedTraits.Where(IsSkin).ToList();
+        var sdxl = !input.Recipe.WorkflowName.StartsWith("qwen", StringComparison.OrdinalIgnoreCase);
+        var subject = skin.Count == 0 ? AgeTerm(character) : $"{AgeTerm(character)} with {string.Join(" and ", skin.Select(LowerFirst))}";
+        var positive = new List<string> { subject };
         var negative = new List<string>(QualityNegatives);
         negative.AddRange(AgeSafetyNegatives);
 
@@ -117,7 +123,10 @@ public static class PromptBuilder
         }
 
         var described = new List<string>();
-        described.AddRange(appearance.FixedTraits.Where(t => BodyRegions.Shows(visible, BodyRegions.OfTrait(t))).Select(Weighted));
+        described.AddRange(appearance.FixedTraits
+            .Where(t => BodyRegions.Shows(visible, BodyRegions.OfTrait(t)))
+            .Where(t => sdxl || !IsSkin(t))
+            .Select(t => sdxl ? Weighted(t) : t));
 
         foreach (var (trait, values) in appearance.MutableTraitRules.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
@@ -243,9 +252,14 @@ public static class PromptBuilder
     /// <summary>True when the framing, scene or notes leave the face out of shot.</summary>
     public static bool ExcludesFace(params string?[] texts) => (BodyRegions.Visible(texts) & BodyRegion.Face) == BodyRegion.None;
 
-    // Skin tone drifts lighter in SDXL: skin traits get extra prompt weight (ComfyUI "(text:1.3)" syntax).
+    private static bool IsSkin(string trait) => trait.Contains("skin", StringComparison.OrdinalIgnoreCase);
+
+    private static string LowerFirst(string text) =>
+        text.Length > 1 && char.IsUpper(text[0]) && !char.IsUpper(text[1]) ? char.ToLowerInvariant(text[0]) + text[1..] : text;
+
+    // SDXL only: skin traits also get extra prompt weight (ComfyUI "(text:1.3)" syntax).
     private static string Weighted(string trait) =>
-        trait.Contains("skin", StringComparison.OrdinalIgnoreCase) ? $"({trait.Replace("(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal)}:1.3)" : trait;
+        IsSkin(trait) ? $"({trait.Replace("(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal)}:1.3)" : trait;
 
     /// <summary>
     /// Fills the recipe placeholders: {character} becomes "the woman" (the character is described by her traits),

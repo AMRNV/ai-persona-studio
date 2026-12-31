@@ -25,7 +25,7 @@ if (!all.TryGetValue(args[0], out var c))
 var character = Character.Create(c.Name, c.Age, c.TimeZone, Enum.Parse<PersonaMode>(c.Mode));
 var look = character.AddAppearanceVersion(new DateOnly(2026, 1, 1), c.Description);
 look.SetFixedTraits(c.FixedTraits);
-look.SetModels("realvisxl-v5.0", []);
+look.SetModels(Environment.GetEnvironmentVariable("CALIB_MODEL") ?? "qwen-image-2512-fp8", []);
 foreach (var (name, value) in c.Dimensions)
 {
     character.SetDimension(ArchetypeDimension.Create(name, "", [value]), value);
@@ -34,7 +34,7 @@ foreach (var (name, value) in c.Dimensions)
 var template = args[1];
 var framing = args.Length > 2 ? args[2] : "";
 var notes = args.Length > 3 ? args[3] : null;
-var recipe = Recipe.Create("calib", ContentType.FeedPost, template, null, framing, [], [], 1, Explicitness.SfwOnly, [Platform.Instagram], "sdxl-character-v2");
+var recipe = Recipe.Create("calib", ContentType.FeedPost, template, null, framing, [], [], 1, Explicitness.SfwOnly, [Platform.Instagram], Environment.GetEnvironmentVariable("CALIB_WORKFLOW") ?? "qwen-image-v1");
 var spec = PromptBuilder.Build(new PromptInputs(character, new DateOnly(2027, 1, 15), recipe, template, Platform.Instagram, null, null, [], new Dictionary<Guid, bool>(), notes), new Random(1));
 Console.WriteLine(spec.Positive);
 Console.WriteLine(spec.Negative);

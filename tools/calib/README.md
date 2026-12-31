@@ -31,7 +31,8 @@ Run several `calib.py` at once (`&` then `wait`) so they share one GPU start: a 
 
 ## What calibration found (December 2026)
 
-- **Base model:** RealVisXL V5.0 is far better than SDXL base for skin, lighting and anatomy. Qwen-Image (`qwen-image-v1`, 928x1664) is being tested for hands and text.
+- **Base model:** Qwen-Image (`qwen-image-2512-fp8`, workflow `qwen-image-v1`, the default) gets fingers, toes and small traits (a forearm tattoo, a toe ring, a sleeve on the right arm) right and follows "phone covering face"; about 1.5 to 2 minutes an image on the g5. RealVisXL V5.0 (`sdxl-character-v2`) is 4 to 6 times faster and fine for drafts. Set `CALIB_WORKFLOW`/`CALIB_MODEL` for promptgen and `--workflow`/`--model` for calib.py to use it.
+- **Skin tone** drifts lighter on every model: the prompt builder puts skin traits in the opening subject phrase; SDXL also gets `(trait:1.3)` weighting, which Qwen ignores.
 - **Style:** `--style phone` gives the candid phone-camera look; the earlier "35mm photo, shallow depth of field" read as studio photography.
 - **Poses:** hands resting flat or relaxed, feet flat side by side or crossed at the ankles, arms resting on a surface. Gripping, holding objects and spread fingers or toes break anatomy most often.
 - **Framing that works:** `close-up of hands`, `close up of feet`, `from behind, back view`, `waist-up, phone selfie`, `full body mirror selfie, phone covering face`. SDXL ignores "head out of frame": neck-down shots rely on the worker's face cropping (`--crop`, sent by the app when the shot leaves the face out).

@@ -191,6 +191,21 @@ public sealed class PromptBuilderTests
     [Fact]
     public void Missing_appearance_version_is_an_error() =>
         Assert.Throws<DomainRuleException>(() => Build(Character.Create("Empty", 30, "UTC", PersonaMode.Shy)));
+    [Theory]
+    [InlineData("sdxl-character-v2", true)]
+    [InlineData("qwen-image-v1", false)]
+    public void Skin_tone_leads_the_prompt_and_is_weighted_only_for_sdxl(string workflow, bool weighted)
+    {
+        var june = June(30);
+        june.AppearanceOn(Day)!.SetFixedTraits(["Deep brown skin", "green eyes"]);
+        var recipe = Domain.Content.Recipe.Create("Coffee", ContentType.FeedPost, "{character} with coffee", null, "waist-up", [], [], 1, Explicitness.SfwOnly, [Platform.Fanvue], workflow);
+
+        var positive = Build(june, recipe).Positive;
+
+        Assert.StartsWith($"{PromptBuilder.AgeTerm(june)} with deep brown skin,", positive, StringComparison.Ordinal);
+        Assert.Equal(weighted, positive.Contains("(Deep brown skin:1.3)", StringComparison.Ordinal));
+        Assert.DoesNotContain("(", positive.Replace("(Deep brown skin:1.3)", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+    }
 }
 
 public sealed class CharacterWizardTests
@@ -223,4 +238,5 @@ public sealed class CharacterWizardTests
         Assert.Contains(problems, p => p.Contains("Youth", StringComparison.Ordinal));
         Assert.Throws<DomainRuleException>(() => _wizard.Create(draft, new DateOnly(2027, 1, 1), []));
     }
+
 }

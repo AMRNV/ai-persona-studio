@@ -13,7 +13,7 @@ namespace PersonaStudio.Infrastructure.Persistence;
 /// </summary>
 public static class CatalogSeeder
 {
-    public const string DefaultWorkflow = "sdxl-character-v2";
+    public const string DefaultWorkflow = "qwen-image-v1";
 
     public static async Task SeedAsync(PersonaStudioDbContext db, bool demoMode, TimeProvider time, CancellationToken cancellationToken)
     {
