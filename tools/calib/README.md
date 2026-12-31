@@ -1,6 +1,6 @@
 # Calibration tools
 
-For tuning recipes and prompts against the real GPU endpoint without going through the console. **SFW only**: every job is sent with `target_rating: sfw`, and the images land in the NSFW bucket under `sagemaker/calib/` (the worker's routing still applies).
+For tuning recipes and prompts against the real GPU endpoint without going through the console. **SFW by default**: jobs are sent with `target_rating: sfw` (`--rating nsfw` for routing tests with clothed or lingerie prompts), and the images land in the NSFW bucket under `sagemaker/calib/` (the worker's routing still applies).
 
 | Tool | What it does |
 |---|---|

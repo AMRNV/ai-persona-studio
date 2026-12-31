@@ -1,5 +1,6 @@
 """Send one calibration job straight to the SageMaker async GPU endpoint (same wire format as the app),
-wait for it and download the images. SFW calibration only: every job is sent with target_rating sfw.
+wait for it and download the images. Jobs are sent with target_rating sfw unless --rating nsfw (a routing test:
+keep prompts clothed or lingerie; --no-download keeps the images in S3 and prints only the worker's report).
 
 usage: calib.py NAME "positive" "negative" [--model KEY] [--workflow NAME] [--lora KEY] [--style phone] [--crop]
                 [--seed N] [--count N] [--w W --h H] [--out DIR] [--timeout S]
@@ -36,6 +37,8 @@ def main() -> int:
     p.add_argument("--workflow", default="qwen-image-v1")
     p.add_argument("--lora", default="", help="LoRA key in the models bucket's loras/ (needs a workflow with a LoRA slot, e.g. qwen-image-v2)")
     p.add_argument("--lora-strength", default="1.0")
+    p.add_argument("--rating", choices=("sfw", "nsfw"), default="sfw")
+    p.add_argument("--no-download", action="store_true")
     p.add_argument("--style", choices=STYLES, default="none")
     p.add_argument("--crop", action="store_true", help="ask the worker to crop off faces (shots that leave the face out)")
     p.add_argument("--seed", type=int, default=12345)
@@ -64,8 +67,8 @@ def main() -> int:
     targets = [{"index": i, "nsfw_key": f"{prefix}/{i}.png",
                 "nsfw_upload_url": s3.generate_presigned_url("put_object", Params={"Bucket": bucket, "Key": f"{prefix}/{i}.png", "ContentType": "image/png"}, ExpiresIn=7200)}
                for i in range(a.count)]
-    job = {"run_id": run, "workflow": a.workflow, "target_rating": "sfw",
-           "inputs": {"base_model": a.model, "positive_prompt": positive, "negative_prompt": negative, "seed": str(a.seed), "loras": a.lora, "lora_1_strength": a.lora_strength,
+    job = {"run_id": run, "workflow": a.workflow, "target_rating": a.rating,
+           "inputs": {"base_model": a.model, "positive_prompt": positive, "negative_prompt": negative, "seed": str(a.seed), "loras": a.lora, "target_rating": a.rating, "lora_1_strength": a.lora_strength,
                       "width": str(a.w), "height": str(a.h), "image_count": str(a.count), "crop_face": "true" if a.crop else "false"},
            "outputs": targets}
     s3.put_object(Bucket=bucket, Key=f"sagemaker/in/{run}.json", Body=json.dumps(job), ContentType="application/json")
@@ -87,8 +90,11 @@ def main() -> int:
             os.makedirs(a.out, exist_ok=True)
             for o in json.loads(body)["outputs"]:  # the result is camelCase (workflows/README.md)
                 dest = os.path.join(a.out, f"{a.name}-{o['index']}.png")
-                s3.download_file(bucket, o["storageKey"], dest)
-                print(f"{dest} rating={o['classifiedRating']} uncertain={o['ratingUncertain']} face={o['faceDetected']} blank={o['looksBlank']}")
+                if a.no_download:
+                    dest = o["storageKey"]
+                else:
+                    s3.download_file(bucket, o["storageKey"], dest)
+                print(f"{dest} rating={o['classifiedRating']} uncertain={o['ratingUncertain']} face={o['faceDetected']} ages={o.get('faceAgeEstimates')} blank={o['looksBlank']}")
             print(f"took {int(time.time() - t0)}s")
             return 0
         time.sleep(15)
