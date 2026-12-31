@@ -58,7 +58,7 @@ public sealed class PromptBuilderTests
         var june = June();
         june.SetDimension(ArchetypeDimension.Create("Focus", "", ["full body", "feet"]), "full body");
         var spec = Build(june);
-        Assert.StartsWith("25 year old adult woman, waist-up, drinking coffee by a window, auburn hair", spec.Positive, StringComparison.Ordinal);
+        Assert.StartsWith("25 year old adult woman, waist-up, drinking coffee by a window, green eyes", spec.Positive, StringComparison.Ordinal);
         Assert.DoesNotContain("full body", spec.Positive, StringComparison.Ordinal);
     }
 
@@ -85,6 +85,56 @@ public sealed class PromptBuilderTests
     public void Scene_placeholders_are_filled(string template, string? outfit, string? location, string expected) =>
         Assert.Equal(expected, PromptBuilder.FillScene(template, outfit, location));
 
+    [Fact]
+    public void Description_is_used_when_there_are_no_fixed_traits()
+    {
+        var june = June();
+        june.AppearanceOn(Day)!.SetFixedTraits([]);
+        Assert.Contains("auburn hair, freckles", Build(june).Positive, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Small wave tattoo on the outer left ankle", BodyRegion.Feet)]
+    [InlineData("MEMENTO tattooed across the right-hand knuckles", BodyRegion.Hands)]
+    [InlineData("Fine-line mountain tattoo on the inside of the right forearm", BodyRegion.RightArm)]
+    [InlineData("Heart-shaped birthmark on the right hip", BodyRegion.Hips)]
+    [InlineData("Moth tattoo on the sternum", BodyRegion.Chest)]
+    [InlineData("Small scar through the left eyebrow", BodyRegion.Face)]
+    [InlineData("Natural black curly hair", BodyRegion.Hair)]
+    [InlineData("Deep brown skin", BodyRegion.None)]
+    [InlineData("Athletic muscular build", BodyRegion.None)]
+    public void Traits_are_placed_on_the_body(string trait, BodyRegion region) =>
+        Assert.Equal(region, BodyRegions.OfTrait(trait));
+
+    [Theory]
+    [InlineData("close-up of hands, no face", BodyRegion.Hands, BodyRegion.Feet | BodyRegion.Face)]
+    [InlineData("close up of feet and ankles", BodyRegion.Feet, BodyRegion.Hands | BodyRegion.Face)]
+    [InlineData("full body, left side view", BodyRegion.LeftArm | BodyRegion.Face, BodyRegion.RightArm)]
+    [InlineData("full body, right side view", BodyRegion.Hips | BodyRegion.RightLeg, BodyRegion.LeftLeg)]
+    [InlineData("from behind, back view, waist-up", BodyRegion.Back | BodyRegion.Hair, BodyRegion.Face | BodyRegion.Feet)]
+    [InlineData("waist-up, phone selfie", BodyRegion.Face | BodyRegion.Arms, BodyRegion.Feet | BodyRegion.Legs)]
+    [InlineData("legs and boots, cropped at the waist, no face", BodyRegion.Legs | BodyRegion.Feet, BodyRegion.Face | BodyRegion.Arms)]
+    public void Shots_show_the_right_regions(string framing, BodyRegion shown, BodyRegion hidden)
+    {
+        var visible = BodyRegions.Visible(framing);
+        Assert.Equal(shown, visible & shown);
+        Assert.Equal(BodyRegion.None, visible & hidden);
+    }
+
+    [Fact]
+    public void A_hand_close_up_leaves_out_foot_traits_and_blocks_invented_tattoos()
+    {
+        var june = June();
+        june.AppearanceOn(Day)!.SetFixedTraits(["light olive skin", "thin silver toe ring on the right foot"]);
+        var recipe = Domain.Content.Recipe.Create("Clay", ContentType.FeedPost, "{character}'s hands shaping clay", null, "close-up of hands, no face", [], [], 1, Explicitness.SfwOnly, [Platform.Fanvue], "wf");
+        var spec = PromptBuilder.Build(new PromptInputs(june, Day, recipe, "{character}'s hands shaping clay", Platform.Fanvue, null, null, [], new Dictionary<Guid, bool>(), null), new Random(1));
+
+        Assert.DoesNotContain("toe ring", spec.Positive, StringComparison.Ordinal);
+        Assert.DoesNotContain("forearm", spec.Positive, StringComparison.Ordinal); // the left forearm tattoo isn't in a hands-only shot
+        Assert.Contains("(light olive skin:1.3)", spec.Positive, StringComparison.Ordinal);
+        Assert.Contains("tattoos", spec.Negative, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("waist-up, phone selfie", false)]
     [InlineData("close-up of her face", false)]
@@ -98,7 +148,7 @@ public sealed class PromptBuilderTests
     public void Appearance_traits_marks_and_models_come_from_the_version_on_the_date()
     {
         var spec = Build(June());
-        Assert.Contains("auburn hair, freckles", spec.Positive, StringComparison.Ordinal);
+        Assert.DoesNotContain("auburn hair, freckles", spec.Positive, StringComparison.Ordinal); // prose only without fixed traits
         Assert.Contains("green eyes", spec.Positive, StringComparison.Ordinal);
         Assert.Contains("left inner forearm", spec.Positive, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("sdxl-base-1.0", spec.BaseModelKey);

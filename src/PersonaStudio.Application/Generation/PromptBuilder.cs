@@ -56,7 +56,8 @@ public static class PromptBuilder
     public static readonly IReadOnlyList<string> QualityNegatives =
     [
         "lowres", "blurry", "jpeg artifacts", "deformed hands", "extra fingers", "missing fingers",
-        "extra limbs", "watermark", "text", "logo", "signature",
+        "extra limbs", "watermark", "text", "logo", "signature", "fused fingers", "mutated hands", "extra toes",
+        "missing toes", "malformed feet", "bad anatomy",
     ];
 
     public static readonly IReadOnlyList<string> BodyMarkNegatives =
@@ -95,34 +96,58 @@ public static class PromptBuilder
             Add(positive, $"in {location.Description}");
         }
 
-        // A shot that excludes the face (a forearm close-up, "no face") gets no face or hair traits: SDXL otherwise
-        // paints them somewhere, e.g. as a portrait tattoo, and the face gate rejects the image.
-        var faceless = ExcludesFace(input.Recipe.Framing, input.SceneTemplate, input.OperatorNotes);
-        if (faceless)
+        // Only what is in frame is described (BodyRegions): a hand close-up gets no toe ring, a back view no face.
+        // SDXL otherwise paints every listed trait somewhere (feet in a pottery bowl, a portrait tattoo).
+        var visible = BodyRegions.Visible(input.Recipe.Framing, input.SceneTemplate, input.OperatorNotes);
+        if ((visible & BodyRegion.Head) == BodyRegion.None)
         {
-            positive.Add("no face visible");
+            positive.Add("head out of frame");
             negative.AddRange(FacelessNegatives);
         }
-        else
+        else if ((visible & BodyRegion.Face) == BodyRegion.None)
+        {
+            negative.AddRange(["face", "eyes"]);
+        }
+
+        // The prose description repeats the traits (tattoos twice become sleeves): used only when there are none.
+        if (appearance.FixedTraits.Count == 0 && (visible & BodyRegion.Face) != BodyRegion.None)
         {
             Add(positive, appearance.Description);
         }
 
-        positive.AddRange(appearance.FixedTraits.Where(t => !faceless || !MentionsFace(t)));
+        var described = new List<string>();
+        described.AddRange(appearance.FixedTraits.Where(t => BodyRegions.Shows(visible, BodyRegions.OfTrait(t))).Select(Weighted));
 
         foreach (var (trait, values) in appearance.MutableTraitRules.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            if (values.Count > 0 && !(faceless && MentionsFace(trait)))
+            if (values.Count > 0 && BodyRegions.Shows(visible, BodyRegions.OfTrait(trait)))
             {
-                positive.Add($"{trait}: {values[random.Next(values.Count)]}");
+                described.Add($"{trait}: {values[random.Next(values.Count)]}");
             }
         }
 
-        var marks = appearance.BodyMarks.Where(m => !faceless || !MentionsFace(m.Location)).ToList();
+        var marks = appearance.BodyMarks.Select(m => m.ToPromptFragment()).Where(m => BodyRegions.Shows(visible, BodyRegions.OfTrait(m))).ToList();
+        described.AddRange(marks);
         if (marks.Count > 0)
         {
-            positive.AddRange(marks.Select(m => m.ToPromptFragment()));
             negative.AddRange(BodyMarkNegatives);
+        }
+
+        positive.AddRange(described);
+
+        // Tattoos multiply: unless the shot has a sleeve, keep SDXL from inventing more; with none in frame, none.
+        var shotText = string.Join(", ", described.Append(input.SceneTemplate).Append(input.OperatorNotes ?? string.Empty));
+        if (shotText.Contains("tattoo", StringComparison.OrdinalIgnoreCase))
+        {
+            negative.AddRange(["extra tattoos", "tattoos on other body parts"]);
+            if (!shotText.Contains("sleeve", StringComparison.OrdinalIgnoreCase))
+            {
+                negative.AddRange(["sleeve tattoo", "full arm tattoos", "heavily tattooed"]);
+            }
+        }
+        else
+        {
+            negative.Add("tattoos");
         }
 
         foreach (var track in character.TraitTracks)
@@ -213,20 +238,12 @@ public static class PromptBuilder
 
     public static readonly IReadOnlyList<string> FacelessNegatives = ["face", "portrait", "head", "eyes"];
 
-    private static readonly string[] FacelessMarkers =
-    [
-        "no face", "face out of frame", "faceless", "without face", "cropped at the neck", "cropped at the shoulders",
-        "below the shoulders", "from behind", "back view",
-    ];
+    /// <summary>True when the framing, scene or notes leave the face out of shot.</summary>
+    public static bool ExcludesFace(params string?[] texts) => (BodyRegions.Visible(texts) & BodyRegion.Face) == BodyRegion.None;
 
-    private static readonly string[] BodyPartCloseUps = ["hand", "hands", "forearm", "arm", "wrist", "foot", "feet", "ankle", "ankles", "leg", "legs", "toes", "nails", "back", "abs", "torso"];
-
-    private static readonly string[] FaceWords =
-    [
-        "face", "eye", "eyes", "eyebrow", "eyebrows", "brow", "lash", "lashes", "hair", "curls", "bangs", "lips",
-        "mouth", "smile", "teeth", "nose", "cheek", "cheeks", "jaw", "chin", "ear", "ears", "freckles", "makeup",
-        "forehead", "septum", "head",
-    ];
+    // Skin tone drifts lighter in SDXL: skin traits get extra prompt weight (ComfyUI "(text:1.3)" syntax).
+    private static string Weighted(string trait) =>
+        trait.Contains("skin", StringComparison.OrdinalIgnoreCase) ? $"({trait.Replace("(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal)}:1.3)" : trait;
 
     /// <summary>
     /// Fills the recipe placeholders: {character} becomes "the woman" (the character is described by her traits),
@@ -243,25 +260,6 @@ public static class PromptBuilder
         text = System.Text.RegularExpressions.Regex.Replace(text, @"\s*,(\s*,)+", ",");
         return System.Text.RegularExpressions.Regex.Replace(text, @"\s{2,}", " ").Trim(' ', ',');
     }
-
-    /// <summary>True when the framing, scene or notes say the face is out of shot (a body-part close-up, "no face").</summary>
-    public static bool ExcludesFace(params string?[] texts)
-    {
-        var text = string.Join(' ', texts.Where(t => t is not null)).ToLowerInvariant();
-        if (FacelessMarkers.Any(text.Contains))
-        {
-            return true;
-        }
-
-        var words = Words(text);
-        var closeUp = text.Contains("close-up", StringComparison.Ordinal) || text.Contains("closeup", StringComparison.Ordinal) || text.Contains("close up", StringComparison.Ordinal) || text.Contains("macro", StringComparison.Ordinal);
-        return closeUp && words.Overlaps(BodyPartCloseUps) && !words.Overlaps(["face", "portrait", "selfie", "headshot"]);
-    }
-
-    private static bool MentionsFace(string text) => Words(text.ToLowerInvariant()).Overlaps(FaceWords);
-
-    private static HashSet<string> Words(string text) =>
-        [.. text.Split([' ', ',', '.', ';', ':', '-', '(', ')', '/', '\'', '"'], StringSplitOptions.RemoveEmptyEntries)];
 
     private static void Add(List<string> parts, string? text)
     {
