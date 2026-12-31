@@ -211,6 +211,7 @@ public sealed class PromptBuilderTests
     [Theory]
     [InlineData("sdxl-character-v2", true)]
     [InlineData("qwen-image-v1", false)]
+    [InlineData("qwen-image-v2", false)]
     public void Skin_tone_leads_the_prompt_and_is_weighted_only_for_sdxl(string workflow, bool weighted)
     {
         var june = June(30);
