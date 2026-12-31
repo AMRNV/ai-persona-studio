@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Calibration helper, not part of PersonaStudio.slnx. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/PersonaStudio.Application/PersonaStudio.Application.csproj" />
+    <None Include="characters.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,20 @@
+{
+  "maya": {
+    "name": "Maya Okafor-Reyes", "age": 28, "timeZone": "America/Edmonton", "mode": "Supportive",
+    "description": "A photorealistic adult woman, age 28, with a clearly adult late-twenties appearance. She has deep brown skin, dark brown eyes, and natural black curly hair. She stands 5 ft 7 in with a strong athletic build. A small scar passes through her left eyebrow. A fine-line mountain-range tattoo sits on the inside of her right forearm, and three small dots are tattooed behind her left ear.",
+    "fixedTraits": ["Deep brown skin", "Dark brown eyes", "Natural black curly hair", "5 ft 7 in", "Athletic muscular build", "Small scar through the left eyebrow", "Fine-line mountain-range tattoo on the inside of the right forearm", "Three small dots tattooed behind the left ear"],
+    "dimensions": { "Aesthetic": "sporty", "Age band": "25-29", "Body type": "athletic", "Focus": "full body" }
+  },
+  "vex": {
+    "name": "Rowan Vexley", "age": 31, "timeZone": "America/Toronto", "mode": "Domme",
+    "description": "Adult woman, 31, pale skin with cool undertone, pale grey-green eyes, black hair with a bleached front streak, septum piercing, 5 ft 4 in, slim build.",
+    "fixedTraits": ["Pale skin with cool undertone", "Pale grey-green eyes", "Black hair with a bleached front streak", "Septum piercing", "Full left-arm sleeve tattoo of black-and-grey botanical and moth designs", "MEMENTO tattooed across the right-hand knuckles", "Black nail polish"],
+    "dimensions": { "Aesthetic": "goth alt", "Age band": "30s", "Body type": "slim" }
+  },
+  "june": {
+    "name": "June", "age": 34, "timeZone": "America/Vancouver", "mode": "Teasing",
+    "description": "Adult woman, 34, light olive skin, long slim feet with a high arch.",
+    "fixedTraits": ["Light olive skin", "Long slim feet with a high arch", "Small wave tattoo on the outer left ankle", "Tiny freckle on top of the right foot near the second toe", "Thin silver toe ring on the right foot"],
+    "dimensions": { "Aesthetic": "coastal cozy", "Age band": "30s", "Focus": "feet" }
+  }
+}
