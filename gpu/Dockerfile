@@ -20,6 +20,8 @@ ENV COMFY_DIR=/opt/ComfyUI \
     WORKFLOWS_DIR=/opt/workflows \
     CLASSIFIERS_DIR=/opt/classifiers \
     PYTHONUNBUFFERED=1 \
+    # The slim image has no C compiler; torch's Triton kernels (and ComfyUI's compiler) need one to start.
+    TORCH_DISABLE_NATIVE_JIT=1 \
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1
 
