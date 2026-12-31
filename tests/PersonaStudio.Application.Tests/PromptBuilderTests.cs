@@ -191,6 +191,23 @@ public sealed class PromptBuilderTests
     [Fact]
     public void Missing_appearance_version_is_an_error() =>
         Assert.Throws<DomainRuleException>(() => Build(Character.Create("Empty", 30, "UTC", PersonaMode.Shy)));
+    [Fact]
+    public void Figure_traits_lead_the_prompt_only_when_in_frame()
+    {
+        var june = June(30);
+        june.AppearanceOn(Day)!.SetFixedTraits(["Pale skin", "Very large natural bust", "Wide hips and a round butt", "green eyes"]);
+        Recipe Framed(string framing) =>
+            Domain.Content.Recipe.Create("R", ContentType.FeedPost, "{character} in her room", null, framing, [], [], 1, Explicitness.SfwOnly, [Platform.Fanvue], "qwen-image-v1");
+
+        var full = Build(june, Framed("full body")).Positive;
+        Assert.StartsWith($"{PromptBuilder.AgeTerm(june)} with very large natural bust and wide hips and a round butt and pale skin,", full, StringComparison.Ordinal);
+        Assert.Equal(2, full.Split("natural bust").Length);
+
+        var hands = Build(june, Framed("close-up of hands, no face")).Positive;
+        Assert.DoesNotContain("bust", hands, StringComparison.Ordinal);
+        Assert.StartsWith($"{PromptBuilder.AgeTerm(june)} with pale skin,", hands, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("sdxl-character-v2", true)]
     [InlineData("qwen-image-v1", false)]

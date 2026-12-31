@@ -81,9 +81,16 @@ public static class PromptBuilder
         // Skin tone drifts lighter on every model tried. It goes into the subject phrase at the very start
         // ("28 year old adult woman with deep brown skin"), which all models weight most; SDXL also gets
         // ComfyUI's "(text:1.3)" weighting further on, which Qwen-Image ignores (it would read as literal text).
+        // Body proportions (bust, hips, butt) go there too, when in frame: buried in the trait list, "very large"
+        // and "gigantic" render the same; up front they visibly change the figure.
+        // Only what is in frame is described (BodyRegions): a hand close-up gets no toe ring, a back view no face.
+        // SDXL otherwise paints every listed trait somewhere (feet in a pottery bowl, a portrait tattoo).
+        var visible = BodyRegions.Visible(input.Recipe.Framing, input.SceneTemplate, input.OperatorNotes);
         var skin = appearance.FixedTraits.Where(IsSkin).ToList();
+        var figure = appearance.FixedTraits.Where(t => !IsSkin(t) && IsFigure(t) && BodyRegions.Shows(visible, BodyRegions.OfTrait(t))).ToList();
         var sdxl = !input.Recipe.WorkflowName.StartsWith("qwen", StringComparison.OrdinalIgnoreCase);
-        var subject = skin.Count == 0 ? AgeTerm(character) : $"{AgeTerm(character)} with {string.Join(" and ", skin.Select(LowerFirst))}";
+        var lead = figure.Concat(skin).Select(LowerFirst).ToList();
+        var subject = lead.Count == 0 ? AgeTerm(character) : $"{AgeTerm(character)} with {string.Join(" and ", lead)}";
         var positive = new List<string> { subject };
         var negative = new List<string>(QualityNegatives);
         negative.AddRange(AgeSafetyNegatives);
@@ -103,9 +110,6 @@ public static class PromptBuilder
             Add(positive, $"in {location.Description}");
         }
 
-        // Only what is in frame is described (BodyRegions): a hand close-up gets no toe ring, a back view no face.
-        // SDXL otherwise paints every listed trait somewhere (feet in a pottery bowl, a portrait tattoo).
-        var visible = BodyRegions.Visible(input.Recipe.Framing, input.SceneTemplate, input.OperatorNotes);
         if ((visible & BodyRegion.Head) == BodyRegion.None)
         {
             positive.Add("head out of frame");
@@ -126,6 +130,7 @@ public static class PromptBuilder
         described.AddRange(appearance.FixedTraits
             .Where(t => BodyRegions.Shows(visible, BodyRegions.OfTrait(t)))
             .Where(t => sdxl || !IsSkin(t))
+            .Where(t => !figure.Contains(t))
             .Select(t => sdxl ? Weighted(t) : t));
 
         foreach (var (trait, values) in appearance.MutableTraitRules.OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -253,6 +258,9 @@ public static class PromptBuilder
     public static bool ExcludesFace(params string?[] texts) => (BodyRegions.Visible(texts) & BodyRegion.Face) == BodyRegion.None;
 
     private static bool IsSkin(string trait) => trait.Contains("skin", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFigure(string trait) =>
+        (BodyRegions.OfTrait(trait) & (BodyRegion.Chest | BodyRegion.Hips)) != BodyRegion.None;
 
     private static string LowerFirst(string text) =>
         text.Length > 1 && char.IsUpper(text[0]) && !char.IsUpper(text[1]) ? char.ToLowerInvariant(text[0]) + text[1..] : text;
